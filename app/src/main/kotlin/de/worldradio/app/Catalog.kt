@@ -1,0 +1,198 @@
+package de.worldradio.app
+
+import android.content.Context
+import android.graphics.Path
+import kotlinx.serialization.Serializable
+import java.io.DataInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
+import kotlin.math.PI
+import kotlin.math.ln
+import kotlin.math.tan
+
+/** Ein Sender. Die Adresse ist zugleich die Kennung, auch über Aktualisierungen hinweg. */
+@Serializable
+data class Station(
+    val url: String,
+    val name: String,
+    val cc: String = "",
+    val region: String = "",
+    val lat: Float? = null,
+    val lon: Float? = null,
+    val genres: List<String> = emptyList(),
+    val codec: String = "",
+    val bitrate: Int = 0,
+    val quality: Int = 0,
+) {
+    val hasPlace get() = lat != null && lon != null
+}
+
+class Catalog(val date: String, val stations: List<Station>) {
+    val byUrl: Map<String, Station> by lazy { stations.associateBy { it.url } }
+
+    companion object {
+        const val FILE = "senderliste.tsv.gz"
+        private const val ASSET = "senderliste.bin"
+
+        /** Format siehe werkzeug/sender_packen.py. */
+        fun parse(input: InputStream): Catalog = GZIPInputStream(input).bufferedReader().useLines { lines ->
+            val it = lines.iterator()
+            val head = (if (it.hasNext()) it.next() else "").split('\t')
+            if (head.size < 3 || head[0] != "WR1") throw IOException("Unbekanntes Format")
+            val genreSets = HashMap<String, List<String>>()
+            val shared = HashMap<String, String>()
+            val list = ArrayList<Station>(head[2].toIntOrNull() ?: 1000)
+            while (it.hasNext()) {
+                val f = it.next().split('\t')
+                if (f.size < 10) continue
+                list += Station(
+                    url = f[0], name = f[1],
+                    cc = shared.getOrPut(f[2]) { f[2] }, region = shared.getOrPut(f[3]) { f[3] },
+                    lat = f[4].toFloatOrNull(), lon = f[5].toFloatOrNull(),
+                    genres = genreSets.getOrPut(f[6]) { if (f[6].isEmpty()) emptyList() else f[6].split('|') },
+                    codec = shared.getOrPut(f[7]) { f[7] }, bitrate = f[8].toIntOrNull() ?: 0,
+                    quality = f[9].toIntOrNull() ?: 0,
+                )
+            }
+            if (list.isEmpty()) throw IOException("Leere Liste")
+            Catalog(head[1], list)
+        }
+
+        /** Geladene Liste, wenn sie lesbar und nicht älter als die mitgelieferte ist. */
+        fun load(context: Context): Catalog {
+            val builtIn = parse(context.assets.open(ASSET))
+            val file = File(context.filesDir, FILE)
+            val loaded = if (file.exists()) runCatching { parse(file.inputStream()) }.getOrNull() else null
+            return if (loaded != null && loaded.date >= builtIn.date) loaded else builtIn
+        }
+    }
+}
+
+/** Was nach Qualität und Ausblenden übrig bleibt. */
+class Visible(val stations: List<Station>) {
+    val byCountry: Map<String, List<Station>> = stations.groupBy { it.cc }
+    val withPlace: List<Station> = stations.filter { it.hasPlace }
+
+    companion object {
+        val EMPTY = Visible(emptyList())
+        fun of(catalog: Catalog, qualities: Set<Int>, hidden: Set<String>) =
+            Visible(catalog.stations.filter { it.quality in qualities && it.url !in hidden })
+    }
+}
+
+private val DANCE = listOf("dance", "house", "techno", "edm", "disco", "trance", "electro", "salsa", "club")
+
+fun Station.isDance() = genres.any { g -> DANCE.any { g.contains(it, ignoreCase = true) } }
+
+/** Ähnlich heißt: gemeinsames Genre zählt am meisten, dann das Land, dann der gleiche Ton. */
+fun similar(to: Station, from: Visible, count: Int): List<Station> {
+    val genres = to.genres.mapTo(HashSet()) { it.lowercase() }
+    fun score(s: Station): Int {
+        val common = s.genres.count { it.lowercase() in genres }
+        return common * 4 + (if (s.cc == to.cc) 3 else 0) + (if (s.quality >= to.quality) 1 else 0)
+    }
+    val host = hostOf(to.url)
+    return from.stations.asSequence()
+        .filter { it.url != to.url && hostOf(it.url) != host } // gleicher Server ist wohl auch gestört
+        .map { it to score(it) }.filter { it.second > 1 }
+        .sortedByDescending { it.second }.take(count * 4).toList().shuffled()
+        .sortedByDescending { it.second }.take(count).map { it.first }
+}
+
+fun hostOf(url: String) = url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+
+/** Web-Mercator, x und y jeweils 0..1. */
+object Mercator {
+    fun x(lon: Double) = (lon + 180) / 360
+    fun y(lat: Double): Double {
+        val b = lat.coerceIn(-85.0, 85.0)
+        return (1 - ln(tan(PI / 4 + Math.toRadians(b) / 2)) / PI) / 2
+    }
+}
+
+/** Eine Linie rund um eine Fläche, abwechselnd x und y zwischen 0 und 1. */
+class Ring(val p: FloatArray) {
+    val left: Float; val top: Float; val right: Float; val bottom: Float
+
+    init {
+        var l = 1f; var t = 1f; var r = 0f; var b = 0f
+        for (i in p.indices step 2) {
+            l = minOf(l, p[i]); r = maxOf(r, p[i]); t = minOf(t, p[i + 1]); b = maxOf(b, p[i + 1])
+        }
+        left = l; top = t; right = r; bottom = b
+    }
+}
+
+class Country(val cc: String, val europe: Boolean, val x: Float, val y: Float, val rings: List<Ring>)
+
+/**
+ * Der gerade gebrauchte Ausschnitt als fertiger Pfad. Alles außerhalb wird abgeschnitten, sonst
+ * müsste das Handy beim Hineinzoomen riesige Flächen zeichnen. Der Pfad ist in dp und liegt um die Mitte.
+ */
+class MapCut(countries: List<Country>, val cx: Float, val cy: Float, private val w: Float, private val h: Float, val zoom: Float, val fine: Boolean) {
+    val path = Path().apply { fillType = Path.FillType.EVEN_ODD }
+
+    init {
+        val l = cx - w; val r = cx + w; val t = cy - h; val b = cy + h
+        for (c in countries) for (g in c.rings) {
+            if (g.right < l || g.left > r || g.bottom < t || g.top > b) continue
+            var p = g.p; var n = p.size
+            if (g.left < l || g.right > r || g.top < t || g.bottom > b) {
+                for (side in 0..3) {
+                    val out = FloatArray(n * 2 + 4)
+                    n = cut(p, n, out, side / 2, if (side == 0) l else if (side == 1) r else if (side == 2) t else b, side % 2 == 0)
+                    p = out
+                    if (n < 6) break
+                }
+                if (n < 6) continue
+            }
+            path.moveTo((p[0] - cx) * zoom, (p[1] - cy) * zoom)
+            for (i in 2 until n step 2) path.lineTo((p[i] - cx) * zoom, (p[i + 1] - cy) * zoom)
+            path.close()
+        }
+    }
+
+    /** Passt der Pfad noch zu diesem Blick? */
+    fun covers(x: Float, y: Float, halfW: Float, halfH: Float, z: Float, wantFine: Boolean) = fine == wantFine && z < zoom * 2 && z > zoom / 2 &&
+        x - halfW >= cx - w && x + halfW <= cx + w && y - halfH >= cy - h && y + halfH <= cy + h
+
+    /** Schneidet an einer Seite ab (Sutherland-Hodgman). Gibt die neue Länge zurück. */
+    private fun cut(p: FloatArray, n: Int, out: FloatArray, axis: Int, at: Float, keepAbove: Boolean): Int {
+        var o = 0
+        var px = p[n - 2]; var py = p[n - 1]
+        for (i in 0 until n step 2) {
+            val x = p[i]; val y = p[i + 1]
+            val a = if (axis == 0) px else py; val b = if (axis == 0) x else y
+            val aIn = (a >= at) == keepAbove; val bIn = (b >= at) == keepAbove
+            if (aIn != bIn) {
+                val f = (at - a) / (b - a)
+                out[o++] = px + (x - px) * f; out[o++] = py + (y - py) * f
+            }
+            if (bIn) { out[o++] = x; out[o++] = y }
+            px = x; py = y
+        }
+        return o
+    }
+}
+
+class WorldMap(val coarse: List<Country>, val fine: List<Country>) {
+    val byCode: Map<String, Country> = fine.associateBy { it.cc }
+    val europe: Set<String> = fine.filter { it.europe }.mapTo(HashSet()) { it.cc }
+
+    companion object {
+        fun load(context: Context) = WorldMap(read(context, "karte_grob.bin"), read(context, "karte_fein.bin"))
+
+        private fun read(context: Context, name: String): List<Country> =
+            DataInputStream(context.assets.open(name).buffered()).use { d ->
+                List(d.readInt()) {
+                    val cc = String(byteArrayOf(d.readByte(), d.readByte()), Charsets.US_ASCII)
+                    val europe = d.readUnsignedByte() == 1
+                    val x = d.readFloat(); val y = d.readFloat()
+                    val rings = List(d.readInt()) { Ring(FloatArray(d.readInt() * 2) { d.readUnsignedShort() / 65535f }) }
+                    Country(cc, europe, x, y, rings)
+                }
+            }
+    }
+}

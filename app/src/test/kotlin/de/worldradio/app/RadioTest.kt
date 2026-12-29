@@ -1,0 +1,144 @@
+package de.worldradio.app
+
+import android.os.Looper
+import androidx.media3.common.Player
+import androidx.test.core.app.ApplicationProvider
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.time.Duration
+
+/** Echte Wiedergabe gegen einen kleinen Sender auf diesem Rechner. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestApp::class)
+class RadioTest {
+    private val app: App = ApplicationProvider.getApplicationContext()
+    private val server = MockWebServer()
+    private val asked = java.util.Collections.synchronizedList(ArrayList<String>())
+    private val radio get() = app.radio
+
+    private fun waitFor(what: String, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + 20_000
+        while (!ok()) {
+            check(System.currentTimeMillis() < end) { "$what: ${radio.now.value.copy(queue = emptyList())}, angefragt $asked" }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(10)
+        }
+    }
+
+    /** Eine Minute Ton (WAV) mit eingestreuten Titelangaben, wie Icecast sie schickt. */
+    private fun stream(title: String): Buffer {
+        val pcm = 16000 * 60
+        val wav = ByteBuffer.allocate(44 + pcm).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt(36 + pcm); put("WAVEfmt ".toByteArray()); putInt(16); putShort(1); putShort(1)
+            putInt(8000); putInt(16000); putShort(2); putShort(16); put("data".toByteArray()); putInt(pcm)
+        }.array()
+        val out = Buffer(); var i = 0
+        while (i < wav.size) {
+            val n = minOf(8000, wav.size - i); out.write(wav, i, n); i += n
+            if (n == 8000) { val t = "StreamTitle='$title';".toByteArray().let { it.copyOf((it.size + 15) / 16 * 16) }; out.writeByte(t.size / 16); out.write(t) }
+        }
+        return out
+    }
+
+    @Before fun start() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val p = request.requestUrl!!.encodedPath; asked += p
+                return when {
+                    p.startsWith("/kaputt") -> MockResponse().setResponseCode(500)
+                    p == "/liste.pls" -> MockResponse().setBody("[playlist]\nFile1=${server.url("/c")}\n")
+                    else -> MockResponse().setHeader("Content-Type", "audio/wav").setHeader("icy-metaint", "8000").setBody(stream("Lied ${p.drop(1)}"))
+                }
+            }
+        }
+        server.start()
+        app.store.edit { it.copy(preloadMobile = true) } // Robolectric meldet Mobilfunk
+        waitFor("Liste") { app.visible.value.stations.isNotEmpty() }
+    }
+
+    @After fun stop() { radio.pause(); server.shutdown() }
+
+    private fun station(path: String) = Station(server.url("/$path").toString(), "Sender $path", "DE", genres = listOf("pop"), quality = 2)
+
+    @Test fun spielt_zeigt_das_lied_und_wechselt_auf_den_vorgeladenen_sender() {
+        val q = listOf(station("a"), station("b"), station("liste.pls"))
+        radio.play(q[0], q)
+        waitFor("a spielt") { radio.now.value.sounding && radio.now.value.song == "Lied a" }
+        assertEquals("Lied a", radio.player.mediaMetadata.artist.toString())
+        waitFor("b vorgeladen") { "/b" in asked }
+        waitFor("b geladen") { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); true }
+        radio.next()
+        waitFor("b spielt") { radio.now.value.sounding && radio.now.value.station == q[1] }
+        assertEquals("nicht doppelt geladen", 1, asked.count { it == "/b" })
+        radio.next() // Adresse steckt in einer PLS-Datei
+        waitFor("c spielt") { radio.now.value.sounding && radio.now.value.song == "Lied c" }
+        assertEquals(listOf(q[2], q[1], q[0]), app.store.now.recent)
+        radio.pause()
+        assertFalse(radio.player.isPlaying)
+        radio.resume(); waitFor("weiter") { radio.now.value.sounding }
+    }
+
+    @Test fun lied_steht_auch_nach_dem_wechsel_auf_vorgeladenen_sender_da() {
+        val q = listOf(station("a"), station("b"))
+        radio.play(q[0], q)
+        waitFor("a") { radio.now.value.song == "Lied a" }
+        waitFor("b vorgeladen") { "/b" in asked }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(10) }
+        radio.next()
+        waitFor("Lied b") { radio.now.value.song == "Lied b" }
+    }
+
+    @Test fun ausfall_bietet_aehnliche_an_oder_spielt_weiter() {
+        app.store.edit { it.copy(goOn = false) }
+        val bad = station("kaputt")
+        radio.play(bad, listOf(bad))
+        waitFor("Ausfall gemeldet") { radio.now.value.failure != null }
+        assertEquals(bad, radio.now.value.failure!!.station); assertFalse(radio.now.value.on)
+        assertTrue(asked.size >= 2) // zweimal versucht
+        app.store.edit { it.copy(goOn = true) }
+        radio.retryFailed()
+        waitFor("anderer Sender") { radio.now.value.failure != null }
+        assertEquals(bad, radio.now.value.failure!!.station); assertTrue(radio.now.value.station != bad)
+    }
+
+    @Test fun einschlaftimer_blendet_aus_und_stoppt() {
+        val a = station("a"); radio.play(a, listOf(a)); waitFor("a") { radio.now.value.sounding }
+        radio.setTimer(15)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(14 * 60 + 30))
+        // Der Sender im Test hat nur eine Minute Ton, es zählt hier die Lautstärke.
+        assertTrue("Lautstärke ${radio.player.volume}", radio.player.volume < 0.5f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
+        assertFalse(radio.now.value.on); assertEquals(0L, radio.now.value.timerEnd); assertEquals(1f, radio.player.volume)
+    }
+
+    @Test fun sperrbildschirm_kann_weiterschalten_und_pausieren() {
+        val service = Robolectric.buildService(RadioService::class.java).create().get()
+        val q = listOf(station("a"), station("b"))
+        radio.play(q[0], q); waitFor("a") { radio.now.value.sounding }
+        fun player(): Player = service.sessions.first().player
+        assertTrue(player().isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT)); assertTrue(player().isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+        assertEquals("Sender a", player().mediaMetadata.title.toString())
+        player().seekToNext(); waitFor("weiter") { radio.now.value.station == q[1] && radio.now.value.sounding }
+        assertEquals("Sender b", player().mediaMetadata.title.toString())
+        player().seekToPrevious(); waitFor("zurück") { radio.now.value.station == q[0] && radio.now.value.sounding }
+        player().pause(); waitFor("Pause") { !radio.now.value.on }
+        player().play(); waitFor("an") { radio.now.value.sounding }
+        radio.cycleTimer(); assertEquals(15, radio.now.value.minutesLeft)
+        waitFor("Zeile") { "stop" in player().mediaMetadata.artist.toString() }
+    }
+}

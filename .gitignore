@@ -1,0 +1,41 @@
+# --- Signing keys and passwords: never in git ---
+/keystore/
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+google-services.json
+
+# --- Built apps: never in git (published as GitHub releases) ---
+*.apk
+*.aab
+*.apks
+output-metadata.json
+
+# --- Station lists: large and generated, published as GitHub releases ---
+/daten/
+/senderliste.*
+/nicht_erreichbar.csv
+/deaktiviert.csv
+/defekt.csv
+
+# --- Build output, local machine, IDE ---
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+.vscode/
+__pycache__/
+*.pyc
+*.log
+*.hprof
+.DS_Store
+Thumbs.db
+desktop.ini

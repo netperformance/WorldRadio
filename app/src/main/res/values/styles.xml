@@ -1,0 +1,6 @@
+<resources>
+    <color name="start">#BFDDE6</color>
+    <style name="Start" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/start</item>
+    </style>
+</resources>
