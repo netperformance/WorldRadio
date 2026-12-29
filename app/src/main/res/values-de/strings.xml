@@ -81,7 +81,7 @@
     <string name="hidden">Ausgeblendete Sender</string>
     <string name="hidden_text">Diese Sender erscheinen nicht mehr in Listen, Karte, Suche und Zufallsreise. Auch nach einer Aktualisierung bleiben sie ausgeblendet.</string>
     <string name="hidden_none">Du hast keinen Sender ausgeblendet.</string>
-    <string name="favorites">Lieblinge</string>
+    <string name="favorites">Favoriten</string>
     <string name="playlist_empty">Noch keine Sender</string>
     <string name="add_station">Sender hinzufügen</string>
     <string name="delete_playlist">Playlist löschen</string>
@@ -152,8 +152,8 @@
     <string name="locate">Zu meiner Position</string>
     <string name="zoom_in">Hineinzoomen</string>
     <string name="zoom_out">Herauszoomen</string>
-    <string name="like">Sender zu Lieblinge hinzufügen</string>
-    <string name="unlike">Sender aus Lieblinge entfernen</string>
+    <string name="like">Sender zu Favoriten hinzufügen</string>
+    <string name="unlike">Sender aus Favoriten entfernen</string>
     <string name="today">heute, %1$s</string>
     <string name="yesterday">gestern, %1$s</string>
     <string name="about">Über WorldRadio</string>

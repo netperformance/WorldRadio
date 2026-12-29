@@ -36,7 +36,7 @@ data class Saved(
     val fade: Boolean = true,
     val qualities: Set<Int> = setOf(0, 1, 2, 3, 4),
     val hidden: List<Station> = emptyList(),
-    /** Die erste Playlist sind immer die Lieblinge, ihr Name kommt aus den Texten. */
+    /** Die erste Playlist sind immer die Favoriten, ihr Name kommt aus den Texten. */
     val playlists: List<Playlist> = listOf(Playlist(FAVORITES, "")),
     val recent: List<Station> = emptyList(),
     val songs: List<Song> = emptyList(),
