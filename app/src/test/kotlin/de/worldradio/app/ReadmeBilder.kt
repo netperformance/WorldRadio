@@ -12,7 +12,6 @@ import de.worldradio.app.ui.Nav
 import de.worldradio.app.ui.Overlay
 import de.worldradio.app.ui.Root
 import de.worldradio.app.ui.Screen
-import de.worldradio.app.ui.markers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -56,8 +55,6 @@ class ReadmeBilder {
         }
         nav.asList = false; shot("1_karte")
         nav.asList = true; shot("2_laender"); nav.asList = false
-        val m = app.map.value!!; val g = m.byCode["DE"]!!
-        nav.camera.x = g.x; nav.camera.y = g.y; nav.camera.zoom = 9000f; shot("3_karte_nah")
         // So sieht es aus, wenn ein Sender spielt. Ohne Netz wird der Zustand gesetzt.
         @Suppress("UNCHECKED_CAST")
         val zustand = Radio::class.java.getDeclaredField("state").apply { isAccessible = true }.get(app.radio) as MutableStateFlow<Now>

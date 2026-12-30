@@ -66,7 +66,7 @@ siehe [Installation](#installation).
   <tr>
     <td align="center"><img src="docs/screens/de/2_laender.png" width="220" alt="Länder"><br><b>Länder</b><br>A bis Z oder nach Anzahl</td>
     <td align="center"><img src="docs/screens/de/1_karte.png" width="220" alt="Weltkarte"><br><b>Weltkarte</b><br>Sender je Land</td>
-    <td align="center"><img src="docs/screens/de/3_karte_nah.png" width="220" alt="Hineingezoomt"><br><b>Hineingezoomt</b><br>Bis zum einzelnen Sender</td>
+    <td align="center"><img src="docs/screens/de/8_reise.png" width="220" alt="Zufallsreise"><br><b>Zufallsreise</b><br>Die Welt entdecken</td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screens/de/4_player.png" width="220" alt="Player"><br><b>Player</b><br>Die Karte folgt dem Sender</td>
@@ -76,7 +76,7 @@ siehe [Installation](#installation).
   <tr>
     <td align="center"><img src="docs/screens/de/6_playlisten.png" width="220" alt="Playlisten"><br><b>Playlisten</b><br>Deine eigenen Sender</td>
     <td align="center"><img src="docs/screens/de/7_lieder.png" width="220" alt="Gemerkte Lieder"><br><b>Gemerkte Lieder</b><br>Später wiederfinden</td>
-    <td align="center"><img src="docs/screens/de/8_reise.png" width="220" alt="Zufallsreise"><br><b>Zufallsreise</b><br>Die Welt entdecken</td>
+    <td align="center"><img src="docs/screens/de/9_einstellungen.png" width="220" alt="Einstellungen"><br><b>Einstellungen</b><br>Lautstärke, Aussehen, Sprache</td>
   </tr>
 </table>
 

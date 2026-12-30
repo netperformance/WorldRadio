@@ -66,7 +66,7 @@ and see [Installation](#installation).
   <tr>
     <td align="center"><img src="docs/screens/en/2_laender.png" width="220" alt="Countries"><br><b>Countries</b><br>A to Z or most stations</td>
     <td align="center"><img src="docs/screens/en/1_karte.png" width="220" alt="World map"><br><b>World map</b><br>Stations per country</td>
-    <td align="center"><img src="docs/screens/en/3_karte_nah.png" width="220" alt="Zoomed in"><br><b>Zoomed in</b><br>Down to single stations</td>
+    <td align="center"><img src="docs/screens/en/8_reise.png" width="220" alt="Random trip"><br><b>Random trip</b><br>Discover the world</td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screens/en/4_player.png" width="220" alt="Player"><br><b>Player</b><br>Map follows the station</td>
@@ -76,7 +76,7 @@ and see [Installation](#installation).
   <tr>
     <td align="center"><img src="docs/screens/en/6_playlisten.png" width="220" alt="Playlists"><br><b>Playlists</b><br>Your own stations</td>
     <td align="center"><img src="docs/screens/en/7_lieder.png" width="220" alt="Saved songs"><br><b>Saved songs</b><br>Find them again</td>
-    <td align="center"><img src="docs/screens/en/8_reise.png" width="220" alt="Random trip"><br><b>Random trip</b><br>Discover the world</td>
+    <td align="center"><img src="docs/screens/en/9_einstellungen.png" width="220" alt="Settings"><br><b>Settings</b><br>Volume, look, language</td>
   </tr>
 </table>
 
