@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.worldradio.app.Mercator
 import de.worldradio.app.Now
@@ -115,6 +117,7 @@ fun HomeScreen(saved: Saved, now: Now) {
     val scope = rememberCoroutineScope()
     var me by remember { mutableStateOf<Offset?>(null) }
     val context = LocalContext.current
+    val height = LocalConfiguration.current.screenHeightDp
 
     val chips = listOf(stringResource(R.string.all)) + saved.playlists.map { playlistName(it) } + stringResource(R.string.recent)
     val chip = nav.chip.coerceAtMost(chips.lastIndex)
@@ -140,6 +143,8 @@ fun HomeScreen(saved: Saved, now: Now) {
         val s = now.station; val m = map
         if (s == null || m == null || nav.asList || nav.focused == s.url) return@LaunchedEffect
         nav.focused = s.url
+        // Läuft ein Sender aus der offenen Liste, bleibt die Karte stehen. Sonst läge sein Kreis unter der Liste.
+        if (nav.picked?.let { it.single == null && it.atEnd(nav.camera.zoom) && it.stations.any { o -> o.url == s.url } } == true) return@LaunchedEffect
         nav.camera.focus(scope, m, s)
         val open = nav.picked?.single
         if (open != null && open.url != s.url) nav.picked = m.place(s)?.let { Marker(it.x, it.y, listOf(s), null, false) }
@@ -151,10 +156,11 @@ fun HomeScreen(saved: Saved, now: Now) {
             nav.picked = null
             if (m == null) return@MapView
             when {
-                m.cc != null -> { nav.picked = m; if (!m.noPlace && nav.camera.zoom < 6_000f) nav.camera.fly(scope, m.x, m.y, 7_500f) }
                 m.single != null -> nav.picked = m
-                nav.camera.zoom < 100_000f -> nav.camera.fly(scope, m.x, m.y, nav.camera.zoom * 3)
-                else -> nav.picked = m
+                // Der Kreis rückt nach oben, damit die Liste ihn nicht verdeckt.
+                m.atEnd(nav.camera.zoom) -> { nav.picked = m; nav.camera.fly(scope, m.x, m.y + height * 0.12f / nav.camera.zoom, nav.camera.zoom) }
+                m.cc != null -> { nav.picked = m; if (nav.camera.zoom < Camera.DETAIL) nav.camera.fly(scope, m.x, m.y, 7_500f) }
+                else -> nav.camera.fly(scope, m.x, m.y, nav.camera.zoom * 3)
             }
         }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -184,7 +190,14 @@ fun HomeScreen(saved: Saved, now: Now) {
             }
             if (nav.asList) CountryList(visible, now)
             else {
-                Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 14.dp), Arrangement.spacedBy(10.dp, Alignment.Bottom), Alignment.End) {
+                val group = nav.picked?.takeIf { it.single == null }
+                val rows = remember(group, saved.hidden) {
+                    val hidden = saved.hidden.mapTo(HashSet()) { it.url }
+                    if (group?.atEnd(nav.camera.zoom) == true) group.stations.filter { it.url !in hidden } else null
+                }
+                // Neben der Liste ist kein Platz für die Knöpfe, zoomen geht dann mit zwei Fingern.
+                if (rows != null) Spacer(Modifier.weight(1f))
+                else Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 14.dp), Arrangement.spacedBy(10.dp, Alignment.Bottom), Alignment.End) {
                     val at = me != null && kotlin.math.abs(nav.camera.x - me!!.x) < 1e-4 && kotlin.math.abs(nav.camera.y - me!!.y) < 1e-4
                     IconButton(Ic.Locate, stringResource(R.string.locate), bg = if (at) C.blue else C.card, fg = if (at) Color.White else C.ink, icon = 26.dp) {
                         if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) locate()
@@ -196,7 +209,10 @@ fun HomeScreen(saved: Saved, now: Now) {
                         IconButton(Ic.Minus, stringResource(R.string.zoom_out), fg = if (nav.camera.zoom > Camera.MIN * 1.01f) C.ink else C.line) { nav.camera.zoomBy(scope, 1 / 1.8f) }
                     }
                 }
-                nav.picked?.let { m -> val s = m.single; if (s != null) StationCard(s, chosen.stations, now) else GroupCard(m, chip == 0) }
+                nav.picked?.let { m ->
+                    val s = m.single
+                    if (s != null) StationCard(s, chosen.stations, now) else GroupCard(m, rows, chip == 0, now, (height * 0.32f).dp)
+                }
             }
         }
     }
@@ -210,19 +226,25 @@ private fun lastPlace(context: Context): Pair<Double, Double>? {
 }
 
 @Composable
-private fun GroupCard(m: Marker, all: Boolean) {
+private fun GroupCard(m: Marker, rows: List<Station>?, all: Boolean, now: Now, listHeight: Dp) {
     val nav = LocalNav.current
-    val title = if (m.cc == null) nStations(m.count) else countryName(m.cc)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card).padding(20.dp, 12.dp, 12.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            T(title, 20, bold = true, lines = 2)
-            if (m.cc != null) T(nStations(m.count), 16, color = C.muted)
-            if (m.noPlace) T(stringResource(R.string.no_place_text), 15, color = C.muted, lines = 3)
+    val count = rows?.size ?: m.count
+    val title = if (m.cc == null) nStations(count) else countryName(m.cc)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card)) {
+        Row(Modifier.fillMaxWidth().padding(20.dp, 12.dp, 12.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T(title, 20, bold = true, lines = 2)
+                if (m.cc != null) T(nStations(count), 16, color = C.muted)
+                if (m.noPlace) T(stringResource(R.string.no_place_text), 15, color = C.muted, lines = 3)
+            }
+            WideButton(stringResource(R.string.as_list), height = 48.dp) {
+                nav.open(if (all && m.cc != null && !m.noPlace) Screen.Land(m.cc) else Screen.Group(title, m.stations))
+            }
+            IconButton(Ic.Close, stringResource(R.string.close)) { nav.picked = null }
         }
-        WideButton(stringResource(R.string.as_list), height = 48.dp) {
-            nav.open(if (all && m.cc != null && !m.noPlace) Screen.Land(m.cc) else Screen.Group(title, m.stations))
+        if (rows != null) key(m) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = listHeight)) { items(rows, key = { it.url }) { ListRow(it, now, rows, m.cc == null) } }
         }
-        IconButton(Ic.Close, stringResource(R.string.close)) { nav.picked = null }
     }
 }
 

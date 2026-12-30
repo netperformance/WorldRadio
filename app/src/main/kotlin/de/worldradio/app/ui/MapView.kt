@@ -97,10 +97,21 @@ class Camera(x: Float = 0.53f, y: Float = 0.33f, zoom: Float = 2200f) {
     }
 }
 
+/** Sender in einem Feld dieser Breite (dp) werden zu einem Kreis. */
+private const val CELL = 52f
+
 /** Kreis mit Zahl oder, bei genau einem Sender mit Ort, ein Punkt. Sender ohne Ort ([noPlace]) sind ein Schild mit Text. */
 class Marker(val x: Float, val y: Float, val stations: List<Station>, val cc: String?, val noPlace: Boolean) {
     val count get() = stations.size
     val single get() = if (count == 1 && !noPlace && cc == null) stations[0] else null
+    /** Kein Sender hat einen Ort, oder alle liegen so dicht beisammen, dass auch die größte Vergrößerung sie nicht trennt. */
+    val stuck by lazy {
+        val at = stations.filter { it.hasPlace }
+        fun wide(f: (Station) -> Double) = at.maxOf(f) - at.minOf(f)
+        noPlace || at.isEmpty() || cc == null && max(wide { Mercator.x(it.lon!!.toDouble()) }, wide { Mercator.y(it.lat!!.toDouble()) }) * Camera.MAX < CELL
+    }
+    /** Hineinzoomen hilft hier nicht mehr: Dann stehen die Sender gleich zum Abspielen da. */
+    fun atEnd(zoom: Float) = stuck || cc == null && zoom >= 100_000f
     /** Radius in dp. */
     val r = if (noPlace) 38f else if (cc == null && count == 1) 9f else max(if (count > 999) 24f else 18f, 11 + sqrt(count.toFloat()) * 0.21f)
 }
@@ -112,7 +123,7 @@ fun markers(map: WorldMap, visible: Visible, zoom: Float, places: Boolean): List
         for ((cc, l) in visible.byCountry) map.byCode[cc]?.let { out += Marker(it.x, it.y, l, cc, false) }
         return spread(out, zoom)
     }
-    val cell = 52f / zoom
+    val cell = CELL / zoom
     val grid = HashMap<Long, ArrayList<Station>>()
     val span = zoom >= Camera.MAX / 2
     for (s in visible.withPlace) {
@@ -202,11 +213,15 @@ fun MapView(
         .pointerInput(camera) {
             // Kreise reagieren sofort, auch auf mehrfaches Tippen. Doppeltippen vergrößert nur auf freier Fläche.
             var before = 0L
+            var opened = 0L
             detectTapGestures { at ->
                 val w = camera.zoom * density
                 fun dist(m: Marker) = hypot(size.width / 2 + (m.x - camera.x) * w - at.x, size.height * focusY + (m.y - camera.y) * w - at.y) / density
                 val hit = shown.filter { dist(it) < max(it.r + 4, 24f) }.minByOrNull { dist(it) - it.r }
                 val time = SystemClock.uptimeMillis()
+                // Der Kreis kann nach dem ersten Tipp weggerückt sein. Der zweite soll die Liste nicht gleich wieder schließen.
+                if (hit == null && time - opened < 350) return@detectTapGestures
+                if (hit != null) opened = time
                 if (hit == null && time - before < 350) { before = 0; camera.zoomBy(scope, 2.2f) }
                 else { before = if (hit == null) time else 0; tap(hit) }
             }
@@ -291,8 +306,8 @@ fun FollowMap(s: Station?, camera: Camera, focusY: Float, modifier: Modifier = M
         when {
             m == null -> Unit
             one != null -> nav.over(Overlay.Info(one, visible.stations))
-            m.cc != null && !m.noPlace && camera.zoom < 6_000f -> camera.fly(scope, m.x, m.y, 7_500f)
-            m.cc == null && camera.zoom < 100_000f -> camera.fly(scope, m.x, m.y, camera.zoom * 3)
+            m.cc != null && !m.stuck && camera.zoom < Camera.DETAIL -> camera.fly(scope, m.x, m.y, 7_500f)
+            m.cc == null && !m.atEnd(camera.zoom) -> camera.fly(scope, m.x, m.y, camera.zoom * 3)
             else -> {
                 nav.player = false
                 nav.open(if (m.cc != null && !m.noPlace) Screen.Land(m.cc) else Screen.Group(

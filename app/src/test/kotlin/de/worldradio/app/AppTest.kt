@@ -175,6 +175,7 @@ class AppTest {
         nav.focused = near.url; app.radio.play(near, all)
         val open = markers(m, app.visible.value, 200_000f, true).first { it.single != null }
         for (kind in listOf("ruhig", "wackelig", "doppelt")) {
+            nav.camera.x = land.x; nav.camera.y = land.y; nav.camera.zoom = Camera.MAX
             nav.picked = open; shot("34_ohne_ort_$kind")
             rule.onNodeWithContentDescription("Karte").performTouchInput {
                 when (kind) {
@@ -190,6 +191,35 @@ class AppTest {
         rule.onAllNodesWithText("Südafrika").onFirst().assertExists()
         rule.onNodeWithText(rest.first().name).assertExists()
         app.radio.pause()
+    }
+
+    /** Aarons Fall: Mehrere Sender am selben Ort, weiter zoomen geht nicht. Ein Tipp muss sie zum Abspielen zeigen. */
+    @Test fun sender_am_selben_ort_sind_auf_der_karte_abspielbar() {
+        ready()
+        val m = app.map.value!!
+        fun settle() { shot("44_kreis"); rule.mainClock.advanceTimeBy(700); rule.waitForIdle() }
+        val three = markers(m, app.visible.value, Camera.MAX, true).first { it.cc == null && it.count == 3 && it.stuck && it.stations.map { s -> s.name }.toSet().size == 3 }
+        assertTrue(three.atEnd(10_000f)) // schon von weitem, ohne erst ganz hineinzuzoomen
+        nav.camera.x = three.x; nav.camera.y = three.y; nav.camera.zoom = Camera.MAX; settle()
+        rule.onNodeWithContentDescription("Karte").performTouchInput { click(center) }; settle(); shot("45_kreis_offen")
+        assertEquals(three.stations.map { it.url }.toSet(), nav.picked!!.stations.map { it.url }.toSet())
+        assertNull(app.radio.now.value.station) // der Tipp auf den Kreis startet nichts
+        for (s in three.stations) {
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.play) + ", " + s.name).performClick(); settle()
+            assertEquals(s.url, app.radio.now.value.station!!.url); assertTrue(nav.picked != null)
+        }
+        shot("46_kreis_spielt")
+        app.store.hide(three.stations[0]); settle()
+        rule.onNodeWithText("2 Sender").assertExists()
+        app.radio.pause()
+    }
+
+    /** Kein Kreis darf eine Sackgasse sein: Bei größter Vergrößerung zeigt jeder seine Sender. */
+    @Test fun kein_kreis_ist_eine_sackgasse() {
+        ready()
+        val all = markers(app.map.value!!, app.visible.value, Camera.MAX, true)
+        assertEquals(emptyList<String>(), all.filter { it.single == null && !it.atEnd(Camera.MAX) }.map { "${it.cc} ${it.count}" })
+        assertEquals(app.visible.value.stations.filter { it.hasPlace || app.map.value!!.byCode[it.cc] != null }.size, all.sumOf { it.count })
     }
 
     @Test fun karte_springt_beim_wechsel_zum_sender_und_zeigt_alle_punkte() {
