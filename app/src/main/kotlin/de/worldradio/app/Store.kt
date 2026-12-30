@@ -45,6 +45,9 @@ data class Saved(
     val lastUpdate: Long = 0,
     val etag: String = "",
 ) {
+    /** Ohne die ausgeblendeten. Zurückgeholte Sender stehen wieder an ihrem alten Platz. */
+    fun shown(list: List<Station>): List<Station> = if (hidden.isEmpty()) list else hidden.mapTo(HashSet()) { it.url }.let { h -> list.filter { it.url !in h } }
+
     val favorites get() = playlists.first { it.id == FAVORITES }
 
     companion object {
@@ -104,11 +107,19 @@ class Store(context: Context, scope: CoroutineScope) {
 
     fun deletePlaylist(id: Long) = edit { d -> d.copy(playlists = d.playlists.filter { it.id != id || id == Saved.FAVORITES }) }
 
+    /** Rückt vor den vorigen sichtbaren Sender. Ausgeblendete stehen noch in der Playlist, zählen aber nicht mit. */
     fun moveUp(id: Long, s: Station) = edit { d ->
         d.change(id) { p ->
             val i = p.stations.indexOfFirst { it.url == s.url }
-            if (i < 1) p else p.copy(stations = p.stations.toMutableList().apply { add(i - 1, removeAt(i)) })
+            val to = (i - 1 downTo 0).firstOrNull { k -> d.hidden.none { it.url == p.stations[k].url } }
+            if (to == null) p else p.copy(stations = p.stations.toMutableList().apply { add(to, removeAt(i)) })
         }
+    }
+
+    /** Gemerkte Sender nach einer neuen Senderliste auf deren Stand bringen. */
+    fun refresh(by: Map<String, Station>) = edit { d ->
+        fun List<Station>.fresh() = map { by[it.url] ?: it }
+        d.copy(hidden = d.hidden.fresh(), recent = d.recent.fresh(), playlists = d.playlists.map { it.copy(stations = it.stations.fresh()) })
     }
 
     // ---- Ausblenden, Verlauf, Lieder

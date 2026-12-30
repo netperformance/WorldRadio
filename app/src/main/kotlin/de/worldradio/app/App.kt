@@ -35,11 +35,18 @@ open class App : Application() {
         }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, Visible.EMPTY)
         radio = Radio(this, store, visible, scope)
         scope.launch(Dispatchers.IO) { map.value = WorldMap.load(this@App) }
-        scope.launch(Dispatchers.IO) { catalog.value = Catalog.load(this@App) }
+        scope.launch(Dispatchers.IO) { take(Catalog.load(this@App)) }
         scope.launch {
             store.saved.map { it.updateEvery to it.updateWifiOnly }.distinctUntilChanged()
                 .collect { (days, wifi) -> scheduleUpdates(days, wifi) }
         }
+    }
+
+    /** Übernimmt eine Senderliste. Gemerkte Sender bekommen dabei die neuen Angaben, etwa ein berichtigtes Land. */
+    fun take(fresh: Catalog) {
+        Spots.reset(fresh.stations)
+        store.refresh(fresh.byUrl)
+        catalog.value = fresh
     }
 
     protected open fun scheduleUpdates(days: Int, wifiOnly: Boolean) = UpdateWorker.schedule(this, days, wifiOnly)

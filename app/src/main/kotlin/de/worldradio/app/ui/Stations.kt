@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import de.worldradio.app.Visible
 import de.worldradio.app.isDance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.text.NumberFormat
@@ -117,13 +119,14 @@ fun HomeScreen(saved: Saved, now: Now) {
     val map by app.map.collectAsState()
     val scope = rememberCoroutineScope()
     var me by remember { mutableStateOf<Offset?>(null) }
+    var fit by remember { mutableStateOf(0) }
     val context = LocalContext.current
     val height = LocalConfiguration.current.screenHeightDp
 
     val chips = listOf(stringResource(R.string.all)) + saved.playlists.map { playlistName(it) } + stringResource(R.string.recent)
     val chip = nav.chip.coerceAtMost(chips.lastIndex)
-    val chosen = remember(visible, chip, saved.playlists, saved.recent) {
-        when (chip) { 0 -> visible; chips.lastIndex -> Visible(saved.recent); else -> Visible(saved.playlists[chip - 1].stations) }
+    val chosen = remember(visible, chip, saved.playlists, saved.recent, saved.hidden) {
+        when (chip) { 0 -> visible; chips.lastIndex -> Visible(saved.shown(saved.recent)); else -> Visible(saved.shown(saved.playlists[chip - 1].stations)) }
     }
 
     fun goTo(lat: Double, lon: Double) {
@@ -139,13 +142,25 @@ fun HomeScreen(saved: Saved, now: Now) {
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { locate() }
 
+    // Nach der Wahl einer Playlist zeigt die Karte alle ihre Sender auf einmal.
+    LaunchedEffect(fit, chosen, map) {
+        val m = map
+        if (fit == 0 || fit != chip || m == null) return@LaunchedEffect
+        fit = 0
+        val at = chosen.stations.mapNotNull { m.place(it) }
+        if (at.isEmpty()) { nav.camera.fly(scope, 0.53f, 0.38f, 700f); return@LaunchedEffect }
+        val l = at.minOf { it.x }; val r = at.maxOf { it.x }; val t = at.minOf { it.y }; val b = at.maxOf { it.y }
+        val z = minOf(300f / maxOf(r - l, 1e-4f), height * 0.35f / maxOf(b - t, 1e-4f), 9_000f)
+        nav.camera.fly(scope, (l + r) / 2, (t + b) / 2 - height * 0.05f / maxOf(z, Camera.MIN), z)
+    }
+
     // Wechselt der Sender, springt die Karte zu ihm. Eine offene Senderkarte zeigt dann den neuen Sender.
     LaunchedEffect(now.station?.url, map, nav.asList) {
         val s = now.station; val m = map
         if (s == null || m == null || nav.asList || nav.focused == s.url) return@LaunchedEffect
         nav.focused = s.url
         // Läuft ein Sender aus der offenen Liste, bleibt die Karte stehen. Sonst läge sein Kreis unter der Liste.
-        if (nav.picked?.let { it.single == null && it.atEnd(nav.camera.zoom) && it.stations.any { o -> o.url == s.url } } == true) return@LaunchedEffect
+        if (nav.picked?.let { it.listed && it.stations.any { o -> o.url == s.url } } == true) return@LaunchedEffect
         nav.camera.focus(scope, m, s)
         val open = nav.picked?.single
         if (open != null && open.url != s.url) nav.picked = m.place(s)?.let { Marker(it.x, it.y, listOf(s), null, false) }
@@ -153,15 +168,19 @@ fun HomeScreen(saved: Saved, now: Now) {
 
     Box(Modifier.fillMaxSize()) {
         if (!nav.asList) MapView(map, nav.camera, Modifier.fillMaxSize(), chosen, places = chip != 0, playing = now.station,
-            selected = nav.picked?.let { it.single ?: it.cc }, me = me, label = stringResource(R.string.map)) { m ->
+            selected = nav.picked?.let { it.single ?: it.cc }, me = me, label = stringResource(R.string.map), edgeTop = 224f, edgeRight = 76f, edgeBottom = if (nav.picked == null) 12f else if (nav.picked?.listed == true) height * 0.32f + 90f else 200f, tag = nav.homeTag) { m ->
             nav.picked = null
             if (m == null) return@MapView
             when {
                 m.single != null -> nav.picked = m
                 // Der Kreis rückt nach oben, damit die Liste ihn nicht verdeckt.
-                m.atEnd(nav.camera.zoom) -> { nav.picked = m; nav.camera.fly(scope, m.x, m.y + height * 0.12f / nav.camera.zoom, nav.camera.zoom) }
+                m.listed -> {
+                    nav.picked = m
+                    val (x, y, z) = if (m.stuck) Triple(m.x, m.y, nav.camera.zoom) else m.split(nav.camera.zoom)
+                    nav.camera.fly(scope, x, y + height * 0.14f / z, z)
+                }
                 m.cc != null -> { nav.picked = m; if (nav.camera.zoom < Camera.DETAIL) nav.camera.fly(scope, m.x, m.y, 7_500f) }
-                else -> nav.camera.fly(scope, m.x, m.y, nav.camera.zoom * 3)
+                else -> m.split(nav.camera.zoom).let { (x, y, z) -> nav.camera.fly(scope, x, y, z) }
             }
         }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -183,18 +202,19 @@ fun HomeScreen(saved: Saved, now: Now) {
                 if (!nav.asList) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                     chips.forEachIndexed { i, t ->
                         Box(Modifier.heightIn(min = 44.dp).clip(R14).background(if (i == chip) C.strong else C.card)
-                            .press { nav.chip = i; nav.picked = null; if (i > 0) nav.camera.fly(scope, 0.53f, 0.38f, 700f) }.padding(horizontal = 16.dp), Alignment.Center) {
+                            .press { nav.chip = i; nav.picked = null; if (i > 0) fit = i }.padding(horizontal = 16.dp), Alignment.Center) {
                             T(t, 16, color = if (i == chip) C.onStrong else C.ink, medium = true, lines = 1)
                         }
                     }
                 }
             }
+            if (!nav.asList && chip > 0 && chosen.stations.isEmpty()) T(stringResource(R.string.playlist_empty), 16, Modifier.padding(16.dp, 12.dp).clip(R14).background(C.card).padding(16.dp, 12.dp), color = C.muted)
             if (nav.asList) CountryList(visible, now)
             else {
                 val group = nav.picked?.takeIf { it.single == null }
                 val rows = remember(group, saved.hidden) {
                     val hidden = saved.hidden.mapTo(HashSet()) { it.url }
-                    if (group?.atEnd(nav.camera.zoom) == true) group.stations.filter { it.url !in hidden } else null
+                    if (group?.listed == true) group.stations.filter { it.url !in hidden } else null
                 }
                 // Neben der Liste ist kein Platz für die Knöpfe, zoomen geht dann mit zwei Fingern.
                 if (rows != null) Spacer(Modifier.weight(1f))
@@ -212,7 +232,7 @@ fun HomeScreen(saved: Saved, now: Now) {
                 }
                 nav.picked?.let { m ->
                     val s = m.single
-                    if (s != null) StationCard(s, chosen.stations, now) else GroupCard(m, rows, chip == 0, now, (height * 0.32f).dp)
+                    if (s != null) StationCard(s, if (chip == 0) visible.around(s) else chosen.stations, now) else GroupCard(m, rows, chip == 0, now, (height * 0.32f).dp)
                 }
             }
         }
@@ -316,7 +336,8 @@ private fun CountryList(visible: Visible, now: Now) {
     fun letter(n: String) = java.text.Normalizer.normalize(n.take(1), java.text.Normalizer.Form.NFD).take(1).uppercase()
     Column(Modifier.padding(top = 14.dp).fillMaxSize().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card)) {
         if (q.isEmpty()) Choice(listOf(stringResource(R.string.sort_az), stringResource(R.string.sort_count)), if (nav.byCount) 1 else 0, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp)) { nav.byCount = it == 1 }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LaunchedEffect(nav.countries) { snapshotFlow { nav.search.trim() to nav.byCount }.drop(1).collect { nav.countries.scrollToItem(0) } }
+        LazyColumn(Modifier.fillMaxSize(), nav.countries) {
             if (q.isNotEmpty() && shown.isNotEmpty()) item { T(stringResource(R.string.countries), 16, Modifier.padding(20.dp, 14.dp, 20.dp, 2.dp), color = C.redText, bold = true) }
             shown.forEachIndexed { i, land ->
                 if (q.isEmpty() && !nav.byCount && land.cc.isNotEmpty() && (i == 0 || letter(shown[i - 1].name) != letter(land.name)))
@@ -356,7 +377,7 @@ fun GroupScreen(g: Screen.Group, now: Now) {
 @Composable
 private fun StationsPage(title: String, all: List<Station>, now: Now, withCountry: Boolean) {
     val nav = LocalNav.current; val saved by LocalApp.current.store.saved.collectAsState()
-    var q by remember(title) { mutableStateOf("") }
+    var q by rememberSaveable(title) { mutableStateOf("") }
     val rows = search(all, q, 2000)
     Page(title, nStations(all.size), nav::back, head = {
         Field(q, stringResource(R.string.search_station), Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp)) { q = it }
@@ -364,7 +385,7 @@ private fun StationsPage(title: String, all: List<Station>, now: Now, withCountr
         if (saved.qualities.size < 5) QualityHint(saved)
         // Wer oben steht, bleibt oben: Sonst verschwindet ein zurückgeholter erster Sender über dem Rand.
         val list = rememberLazyListState()
-        var top by remember { mutableStateOf(true) }
+        var top by rememberSaveable { mutableStateOf(true) }
         LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress to list.firstVisibleItemIndex }.collect { (moving, first) -> if (moving) top = first == 0 } }
         LaunchedEffect(rows) { if (top) list.scrollToItem(0) }
         LazyColumn(Modifier.fillMaxSize().padding(top = 6.dp), list) {
@@ -399,13 +420,14 @@ fun TripScreen(now: Now) {
         val route = pool.groupBy { it.cc }.values.shuffled().take(12).map { it.random() }
         app.radio.play(route.first(), route)
     }
-    Box(Modifier.fillMaxSize()) {
-        FollowMap(s, camera, 0.35f, Modifier.fillMaxSize())
+    Column(Modifier.fillMaxSize().background(C.sea)) { Box(Modifier.weight(1f).fillMaxWidth()) {
+        FollowMap(s, camera, 0.6f, Modifier.fillMaxSize(), edgeTop = 90f, edgeBottom = 8f, tag = nav.tripTag)
         Row(Modifier.statusBarsPadding().padding(16.dp, 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             IconButton(Ic.Left, stringResource(R.string.back), size = 52.dp, bg = C.card) { nav.back() }
             Box(Modifier.height(52.dp).clip(R14).background(C.card).padding(horizontal = 16.dp), Alignment.Center) { T(stringResource(R.string.trip), 22, bold = true) }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card).padding(20.dp)) {
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card).padding(20.dp)) {
             if (s != null) Row(Modifier.padding(bottom = 16.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).press { nav.player = true }) {
                     T(stringResource(R.string.trip_in, listOfNotNull(s.region.ifEmpty { null }, countryName(s.cc)).joinToString(", ")), 16, color = C.muted, lines = 2)

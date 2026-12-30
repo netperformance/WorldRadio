@@ -17,9 +17,11 @@ import os
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from sender_laender import ORTE, glatt
 
+MITTEN = Path(__file__).resolve().with_name("landesmitten.txt")
 EINFACH, GUT, SEHR_GUT, VERLUSTFREI, UNBEKANNT = 1, 2, 3, 4, 0
 
 
@@ -51,12 +53,53 @@ def orte_laden(ordner):
                 if s.get("breite") is not None or s.get("region"):
                     for u in s["urls"]:
                         orte[u] = s
-    # Steht dieselbe Koordinate sehr oft da, ist es die Landesmitte und kein echter Ort.
+    # Steht dieselbe Koordinate sehr oft da, ist es eine Vorgabe und kein echter Ort.
     oft = Counter((s.get("breite"), s.get("laenge")) for s in {id(s): s for s in orte.values()}.values())
     for s in orte.values():
         if s.get("breite") is not None and oft[(s["breite"], s["laenge"])] >= 150:
             s["breite"] = s["laenge"] = None
     return orte
+
+
+def server(adresse):
+    return ".".join((urlsplit(adresse).hostname or "").split(".")[-2:])
+
+
+def mitten_entfernen(zeilen):
+    """Viele Sender geben als Ort nur die Mitte des Landes oder Bundesstaats an. Das ist kein Ort, dort steht kein Studio.
+
+    Erkannt an den ueblichen Landesmitten (landesmitten.txt) und daran, dass Sender von mindestens vier
+    verschiedenen Servern auf genau demselben Punkt liegen, aber keine passende Stadt in der Naehe ist."""
+    if not ORTE.exists():
+        return 0
+    mitten = {tuple(m.split()) for m in MITTEN.read_text(encoding="utf-8").splitlines()} if MITTEN.exists() else set()
+    staedte, punkte = defaultdict(list), defaultdict(list)
+    with gzip.open(ORTE, "rt", encoding="utf-8") as f:
+        for zeile in f:
+            t = zeile.rstrip("\n").split("\t")
+            if t[0] == "O":
+                b, l = float(t[3]), float(t[4])
+                staedte[math.floor(b), math.floor(l)].append((b, l, int(t[5])))
+    for z in zeilen:
+        if z[4]:
+            punkte[z[4], z[5]].append(z)
+
+    def stadt_da(b, l):
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for sb, sl, einwohner in staedte.get((math.floor(b) + i, math.floor(l) + j), ()):
+                    km = 111 * math.hypot(sb - b, (sl - l) * math.cos(math.radians(b)))
+                    if km < 1 and einwohner >= 5_000 or km < 2 and einwohner >= 20_000 or km < 5 and einwohner >= 50_000:
+                        return True
+        return False
+
+    weg = 0
+    for punkt, liste in punkte.items():
+        if punkt in mitten or len({server(z[0]) for z in liste}) >= 4 and not stadt_da(float(punkt[0]), float(punkt[1])):
+            for z in liste:
+                z[4] = z[5] = ""
+            weg += len(liste)
+    return weg
 
 
 def staedte_ergaenzen(zeilen):
@@ -107,13 +150,14 @@ def packen(ordner, ziel):
             f"{breite:.3f}" if hat_ort else "", f"{laenge:.3f}" if hat_ort else "",
             "|".join(g.replace("|", " ") for g in genres), s["codec"],
             str(s["bitrate"]) if q or s["codec"] == "FLAC" and s["bitrate"] <= 9999 else "", str(q)])
+    ohne = mitten_entfernen(zeilen)
     ergaenzt = staedte_ergaenzen(zeilen)
     kopf = f"WR1\t{daten['stand']}\t{len(zeilen)}"
     roh = "\n".join([kopf, *("\t".join(z) for z in zeilen)]).encode("utf-8")
     neu = ziel.with_name(ziel.name + ".neu")
     neu.write_bytes(gzip.compress(roh, 9, mtime=0))
     os.replace(neu, ziel)
-    print(f"{ziel.name}: {len(zeilen)} Sender, {mit_ort + ergaenzt} mit Ort ({ergaenzt} davon nur Stadtmitte), {ziel.stat().st_size / 1e6:.1f} MB")
+    print(f"{ziel.name}: {len(zeilen)} Sender, {mit_ort - ohne + ergaenzt} mit Ort ({ergaenzt} davon nur Stadtmitte, {ohne} Landesmitten entfernt), {ziel.stat().st_size / 1e6:.1f} MB")
     return stufen
 
 

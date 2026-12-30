@@ -14,6 +14,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -91,10 +95,16 @@ fun StartScreen() {
 fun PlayerScreen(saved: Saved, now: Now) {
     val app = LocalApp.current; val nav = LocalNav.current; val radio = app.radio
     val s = now.station ?: return
-    val camera = remember { Camera(0.53f, 0.33f, 2500f) }
-    Column(Modifier.fillMaxSize().background(C.sea)) {
-        Box(Modifier.weight(0.38f).fillMaxWidth()) {
-            FollowMap(s, camera, 0.55f, Modifier.fillMaxSize())
+    val camera = nav.playerCamera
+    BoxWithConstraints(Modifier.fillMaxSize().background(C.sea)) { val full = maxHeight; Column {
+        // Platz für die Überschrift (15) und zwei Zeilen Titel (19), wächst mit der Schriftgröße des Handys.
+        val box = with(LocalDensity.current) { 15.sp.toDp() * 1.3f + 19.sp.toDp() * 2.6f } + 25.dp
+        // Auf kleinen Handys mit großer Schrift braucht der untere Teil mehr als sonst, sonst fehlt der Name des Senders.
+        val need = with(LocalDensity.current) { 28.sp.toDp() * 2.3f + 18.sp.toDp() * 1.4f } + box + 100.dp + 73.dp + 56.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val low = need > full * 0.62f
+        val panel = if (low) minOf(need, full - 190.dp) else full * 0.62f
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            FollowMap(s, camera, 0.55f, Modifier.fillMaxSize(), edgeTop = 100f, edgeBottom = 8f, tag = nav.tag)
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp, 14.dp), Arrangement.spacedBy(10.dp)) {
                 IconButton(Ic.Down, stringResource(R.string.close), size = 52.dp, bg = C.card) { nav.player = false }
                 Spacer(Modifier.weight(1f))
@@ -102,15 +112,13 @@ fun PlayerScreen(saved: Saved, now: Now) {
                 IconButton(Ic.Warn, stringResource(R.string.report), size = 52.dp, bg = C.card) { radio.report() }
             }
         }
-        Column(Modifier.weight(0.62f).fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card).swipe(radio::next, radio::previous)
+        Column(Modifier.height(panel).fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card).swipe(radio::next, radio::previous)
             .navigationBarsPadding().padding(20.dp, 24.dp, 20.dp, 10.dp)) {
             // Alles unter dem Namen hat feste Höhen. Name und Titel dürfen kurz oder lang sein, die Knöpfe bleiben stehen.
             Column(Modifier.weight(1f)) {
-                T(s.name, if (s.name.length > 24) 28 else 36, Modifier.weight(1f, fill = false), bold = true, lines = 2)
-                T(listOfNotNull(listOfNotNull(s.region.ifEmpty { null }, countryName(s.cc)).joinToString(", "), genre(s)).joinToString(" · "), 18, Modifier.padding(top = 6.dp), color = C.muted, lines = 2)
+                T(s.name, if (s.name.length > 24 || low) 28 else 36, Modifier.weight(1f, fill = false), bold = true, lines = 2)
+                T(listOfNotNull(listOfNotNull(s.region.ifEmpty { null }, countryName(s.cc)).joinToString(", "), genre(s)).joinToString(" · "), 18, Modifier.padding(top = 6.dp), color = C.muted, lines = if (low) 1 else 2)
             }
-            // Platz für die Überschrift (15) und zwei Zeilen Titel (19), wächst mit der Schriftgröße des Handys.
-            val box = with(LocalDensity.current) { 15.sp.toDp() * 1.3f + 19.sp.toDp() * 2.6f } + 25.dp
             Row(Modifier.fillMaxWidth().height(box).clip(R14).background(C.soft).padding(16.dp, 12.dp, 12.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     T(stringResource(R.string.now_playing), 15, color = C.muted)
@@ -122,15 +130,16 @@ fun PlayerScreen(saved: Saved, now: Now) {
                 }
             }
             Spacer(Modifier.weight(0.25f))
+            val arrow = if (now.neighbour(1) == null) C.off else C.ink // nur ein Sender in der Reihe
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clip(R14).press(stringResource(R.string.prev)) { radio.previous() }.padding(vertical = 6.dp)) {
-                    Icon(Ic.Left, 28.dp); T(now.neighbour(-1)?.name.orEmpty(), 15, color = C.muted, medium = true, lines = 1)
+                    Icon(Ic.Left, 28.dp, arrow); T(now.neighbour(-1)?.name.orEmpty(), 15, color = C.muted, medium = true, lines = 1)
                 }
                 Box(Modifier.padding(horizontal = 12.dp).size(88.dp).clip(CircleShape).background(C.red).press(stringResource(if (now.on) R.string.pause else R.string.play)) { radio.toggle() }, Alignment.Center) {
                     Icon(if (now.on) Ic.Pause else Ic.Play, 40.dp, Color.White)
                 }
                 Column(Modifier.weight(1f).clip(R14).press(stringResource(R.string.next)) { radio.next() }.padding(vertical = 6.dp), horizontalAlignment = Alignment.End) {
-                    Icon(Ic.Right, 28.dp); T(now.neighbour(1)?.name.orEmpty(), 15, color = C.muted, medium = true, lines = 1)
+                    Icon(Ic.Right, 28.dp, arrow); T(now.neighbour(1)?.name.orEmpty(), 15, color = C.muted, medium = true, lines = 1)
                 }
             }
             Spacer(Modifier.weight(0.25f))
@@ -145,7 +154,7 @@ fun PlayerScreen(saved: Saved, now: Now) {
                 }
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -187,12 +196,12 @@ fun ListsScreen(saved: Saved) {
         LazyColumn(Modifier.fillMaxSize()) {
             val rows = saved.playlists + de.worldradio.app.Playlist(RECENT, "", saved.recent)
             items(rows, key = { it.id }) { p ->
-                val i = rows.indexOf(p); val (bg, fg) = colors[i % colors.size]
+                val i = rows.indexOf(p); val (bg, fg) = colors[i % colors.size]; val shown = saved.shown(p.stations)
                 Row(Modifier.fillMaxWidth().press { nav.open(Screen.OneList(p.id)) }.padding(20.dp, 14.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                    Box(Modifier.size(56.dp).clip(R14).background(bg).then(if (C.dark) Modifier.border(1.dp, C.line, R14) else Modifier), Alignment.Center) { T(num(p.stations.size), 21, color = fg, bold = true) }
+                    Box(Modifier.size(56.dp).clip(R14).background(bg).then(if (C.dark) Modifier.border(1.dp, C.line, R14) else Modifier), Alignment.Center) { T(num(shown.size), 21, color = fg, bold = true) }
                     Column(Modifier.weight(1f)) {
                         T(if (p.id == RECENT) stringResource(R.string.recent_long) else playlistName(p), 19, bold = true, lines = 1)
-                        T(if (p.id == RECENT) stringResource(R.string.recent_sub) else p.stations.take(3).joinToString { it.name }.ifEmpty { stringResource(R.string.playlist_empty) }, 15, color = C.muted, lines = 1)
+                        T(if (p.id == RECENT) stringResource(R.string.recent_sub) else shown.take(3).joinToString { it.name }.ifEmpty { stringResource(R.string.playlist_empty) }, 15, color = C.muted, lines = 1)
                     }
                     Icon(Ic.Right, 22.dp, C.muted)
                 }
@@ -208,7 +217,7 @@ const val RECENT = -1L
 fun OneListScreen(id: Long, saved: Saved, now: Now) {
     val app = LocalApp.current; val nav = LocalNav.current
     val p = saved.playlists.firstOrNull { it.id == id }
-    val list = if (id == RECENT) saved.recent else p?.stations.orEmpty()
+    val list = remember(id, saved.recent, saved.hidden, p) { saved.shown(if (id == RECENT) saved.recent else p?.stations.orEmpty()) }
     val title = if (id == RECENT) stringResource(R.string.recent_long) else p?.let { playlistName(it) }.orEmpty()
     Page(title, nStations(list.size), nav::back, action = {
         if (id > 0) IconButton(Ic.Trash, stringResource(R.string.delete_playlist), size = 52.dp, bg = C.card) { nav.over(Overlay.DeleteAsk(id, title)) }
@@ -252,9 +261,9 @@ fun SongsScreen(saved: Saved) {
                         Column(Modifier.weight(1f)) { T(x.title, 19, bold = true, lines = 2); T(x.station + " · " + whenText(x.time), 15, color = C.muted, lines = 1) }
                         IconButton(Ic.Close, x.title + ", " + stringResource(R.string.remove), icon = 20.dp) { store.toggleSong(x.title, x.station) }
                     }
-                    Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp)) {
-                        WideButton(stringResource(R.string.on_spotify), height = 46.dp) { open(context, "https://open.spotify.com/search/" + Uri.encode(x.title)) }
-                        WideButton(stringResource(R.string.on_youtube), height = 46.dp) { open(context, "https://www.youtube.com/results?search_query=" + Uri.encode(x.title)) }
+                    Row(Modifier.padding(top = 10.dp, end = 8.dp), Arrangement.spacedBy(8.dp)) {
+                        WideButton(stringResource(R.string.on_spotify), Modifier.weight(1f), height = 46.dp) { open(context, "https://open.spotify.com/search/" + Uri.encode(x.title)) }
+                        WideButton(stringResource(R.string.on_youtube), Modifier.weight(1f), height = 46.dp) { open(context, "https://www.youtube.com/results?search_query=" + Uri.encode(x.title)) }
                     }
                 }
                 Line()
@@ -262,6 +271,12 @@ fun SongsScreen(saved: Saved) {
         }
     }
 }
+
+/** Stand der Senderliste in der Schreibweise der gewählten Sprache. */
+@Composable
+fun dateText(iso: String): String = runCatching {
+    java.time.LocalDate.parse(iso.take(10)).format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale())) + iso.drop(10).trim().let { if (it.isEmpty()) "" else ", $it" }
+}.getOrDefault(iso)
 
 @Composable
 fun whenText(time: Long): String {
@@ -326,7 +341,7 @@ fun ListSettingsScreen(saved: Saved) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.soft).padding(18.dp)) {
                 T(num(catalog?.stations?.size ?: 0), 34, bold = true)
                 T(stringResource(R.string.working), 17)
-                T(stringResource(R.string.as_of, catalog?.date.orEmpty()), 15, Modifier.padding(top = 6.dp), color = C.muted)
+                T(stringResource(R.string.as_of, dateText(catalog?.date.orEmpty())), 15, Modifier.padding(top = 6.dp), color = C.muted)
                 result?.let { T(stringResource(when (it) { UpdateResult.OK -> R.string.update_ok; UpdateResult.MISSING -> R.string.update_missing; UpdateResult.FAILED -> R.string.update_failed }), 15, Modifier.padding(top = 6.dp), bold = true) }
                 WideButton(stringResource(if (busy) R.string.updating else R.string.update_now), Modifier.fillMaxWidth().padding(top = 14.dp), C.strong, C.onStrong) {
                     if (!busy) { busy = true; app.scope.launch { result = Updater.run(app); busy = false } }
@@ -440,7 +455,9 @@ fun Overlays(o: Overlay, saved: Saved, now: Now) {
     when (o) {
         is Overlay.Info -> Sheet(nav::closeOver) { StationInfo(o.s, o.queue, now, nav::closeOver) }
         is Overlay.HideAsk -> Question(stringResource(R.string.hide_q, o.s.name), stringResource(R.string.hide_text), stringResource(R.string.hide), nav::closeOver) {
-            nav.overlays.clear(); nav.picked = null
+            nav.overlays.clear()
+            // Eine offene Liste bleibt stehen und zeigt nur noch die übrigen Sender.
+            if (nav.picked?.let { m -> m.single != null || saved.shown(m.stations).none { it.url != o.s.url } } == true) nav.picked = null
             app.radio.hide(o.s); nav.undo = o.s
         }
         is Overlay.DeleteAsk -> Question(stringResource(R.string.delete_q, o.name), stringResource(R.string.delete_text), stringResource(R.string.delete), nav::closeOver) {
@@ -455,39 +472,42 @@ fun Overlays(o: Overlay, saved: Saved, now: Now) {
                 }
                 Line()
             }
-            NewListRow { store.addPlaylist(it, o.s) }
-            WideButton(stringResource(R.string.done), Modifier.fillMaxWidth(), C.strong, C.onStrong, onClick = nav::closeOver)
+            // Wer einen Namen tippt und gleich auf Fertig drückt, will die Playlist auch haben.
+            var name by remember { mutableStateOf("") }
+            NewListRow(name, { name = it }) { store.addPlaylist(it, o.s) }
+            WideButton(stringResource(R.string.done), Modifier.fillMaxWidth(), C.strong, C.onStrong) { if (name.isNotBlank()) store.addPlaylist(name, o.s); nav.closeOver() }
         }
         Overlay.NewList -> Sheet(nav::closeOver) {
             T(stringResource(R.string.new_playlist), 27, bold = true)
-            NewListRow { store.addPlaylist(it); nav.closeOver() }
+            var name by remember { mutableStateOf("") }
+            NewListRow(name, { name = it }) { store.addPlaylist(it); nav.closeOver() }
         }
         Overlay.Timer -> Sheet(nav::closeOver) {
-            var minutes by remember { mutableIntStateOf(30) }
+            var minutes by remember { mutableIntStateOf(if (now.timerEnd > 0) 0 else 30) } // 0: der laufende Timer bleibt
             T(stringResource(R.string.timer), 27, bold = true)
-            T(stringResource(R.string.timer_will, if (now.timerEnd > 0) now.minutesLeft else minutes), 16, Modifier.padding(bottom = 14.dp), color = C.muted)
+            T(stringResource(R.string.timer_will, if (minutes == 0) now.minutesLeft else minutes), 16, Modifier.padding(bottom = 14.dp), color = C.muted)
             Radio.TIMES.chunked(3).forEach { row ->
                 Row(Modifier.padding(bottom = 10.dp), Arrangement.spacedBy(10.dp)) {
                     row.forEach { m ->
-                        Box(Modifier.weight(1f).heightIn(min = 66.dp).clip(R14).background(if (m == minutes) C.strong else C.soft).selectable(m == minutes, role = Role.RadioButton) { minutes = m }, Alignment.Center) {
-                            T(stringResource(R.string.timer_left, m), 18, color = if (m == minutes) C.onStrong else C.ink, bold = true, align = TextAlign.Center)
+                        val on = m == if (minutes == 0) now.minutesLeft else minutes
+                        Box(Modifier.weight(1f).heightIn(min = 66.dp).clip(R14).background(if (on) C.strong else C.soft).selectable(on, role = Role.RadioButton) { minutes = m }, Alignment.Center) {
+                            T(stringResource(R.string.timer_left, m), 18, color = if (on) C.onStrong else C.ink, bold = true, align = TextAlign.Center)
                         }
                     }
                 }
             }
             Toggle(stringResource(R.string.fade), stringResource(R.string.fade_sub), saved.fade) { v -> store.edit { it.copy(fade = v) } }
-            WideButton(stringResource(R.string.timer_start), Modifier.fillMaxWidth().padding(top = 10.dp), C.red, Color.White) { app.radio.setTimer(minutes); nav.closeOver() }
+            WideButton(stringResource(R.string.timer_start), Modifier.fillMaxWidth().padding(top = 10.dp), C.red, Color.White) { if (minutes > 0) app.radio.setTimer(minutes); nav.closeOver() }
             WideButton(stringResource(R.string.timer_none), Modifier.fillMaxWidth().padding(top = 6.dp), C.card) { app.radio.setTimer(0); nav.closeOver() }
         }
     }
 }
 
 @Composable
-private fun NewListRow(onCreate: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    fun create() { if (name.isNotBlank()) { onCreate(name); name = "" } }
+private fun NewListRow(name: String, onName: (String) -> Unit, onCreate: (String) -> Unit) {
+    fun create() { if (name.isNotBlank()) { onCreate(name); onName("") } }
     Row(Modifier.padding(vertical = 16.dp), Arrangement.spacedBy(8.dp)) {
-        Field(name, stringResource(R.string.new_playlist), Modifier.weight(1f), null, C.soft, ::create) { name = it.take(60) }
+        Field(name, stringResource(R.string.new_playlist), Modifier.weight(1f), null, C.soft, ::create) { onName(it.take(60)) }
         WideButton(stringResource(R.string.create), onClick = ::create)
     }
 }

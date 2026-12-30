@@ -83,6 +83,7 @@ class Radio(
         val level = LevelProcessor()
         var station: Station? = null
         var broken = false
+        var title = "" // letzter Titel, auch wenn noch ein anderer Sender zu hören ist
         val player: ExoPlayer = ExoPlayer.Builder(context, renderers(level), DefaultMediaSourceFactory(source()))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -108,8 +109,7 @@ class Radio(
         }
 
         override fun onMetadata(metadata: Metadata) {
-            if (this !== main) return
-            for (i in 0 until metadata.length()) (metadata[i] as? IcyInfo)?.title?.let { song(it) }
+            for (i in 0 until metadata.length()) (metadata[i] as? IcyInfo)?.title?.let { title = it; if (this === main) song(it) }
         }
     }
 
@@ -193,9 +193,16 @@ class Radio(
 
     fun hide(s: Station) {
         state.update { it.copy(hidden = it.hidden + s.url) }
-        if (state.value.station?.url == s.url) next()
+        if (state.value.station?.url == s.url) {
+            val n = state.value.neighbour(1)
+            if (n != null && state.value.on) next()
+            else {
+                // In der Pause beginnt durch das Ausblenden nichts zu spielen, der nächste Sender steht nur bereit.
+                pause(); main.player.stop()
+                state.update { it.copy(station = n, song = "", sounding = false, failure = null) }
+            }
+        }
         store.hide(s)
-        if (state.value.station?.url == s.url) pause()
     }
 
     fun retryFailed() { state.value.failure?.let { play(it.station, state.value.queue) } }
@@ -219,6 +226,8 @@ class Radio(
             applyVolume()
             onSwap?.invoke()
             describe()
+            // Beim Vorladen kam der Titel schon an, der Sender schickt ihn erst beim nächsten Lied wieder.
+            if (ready.title.isNotEmpty()) song(ready.title)
             ready.player.play()
             watch(ready.player.playbackState)
         } else {
@@ -231,6 +240,7 @@ class Radio(
     private fun load(deck: Deck, s: Station, play: Boolean) {
         deck.station = s
         deck.broken = false
+        deck.title = ""
         deck.level.mode = store.now.even
         val job = scope.launch {
             val address = if (isPlaylistFile(s.url)) withContext(Dispatchers.IO) { runCatching { readPlaylist(s.url) }.getOrNull() } ?: s.url else s.url

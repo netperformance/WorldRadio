@@ -151,6 +151,7 @@ app/src/main/kotlin/de/worldradio/app/
   ui/                         Jetpack Compose screens and the map
 sender_*.py                   collect, place, test and pack the stations
 orte.tsv.gz                   place names (GeoNames)
+landesmitten.txt              centre points of countries, never shown as a place
 webbelege.json.gz             country evidence from station websites, Wikidata, laut.fm and zeno.fm
 docs/                         icon and screenshots
 ```

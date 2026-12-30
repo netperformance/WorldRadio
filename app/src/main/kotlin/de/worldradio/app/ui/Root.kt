@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -87,25 +89,35 @@ class Nav {
     var asList by mutableStateOf(true) // die App beginnt mit der Liste
     var chip by mutableStateOf(0)
     var search by mutableStateOf("")
+    val countries = LazyListState() // wer aus einem Land zurückkommt, steht wieder an derselben Stelle
     var byCount by mutableStateOf(false)
     val camera = Camera()
     var focused = "" // zu diesem Sender ist die Karte zuletzt gesprungen
     var picked by mutableStateOf<Marker?>(null)
+    val playerCamera = Camera(0.53f, 0.33f, 2500f)
+    val tripTag = arrayOfNulls<Tag>(1)
+    val homeTag = arrayOfNulls<Tag>(1)
+    val tag = arrayOfNulls<Tag>(1) // Namensschild auf der Karte im Player, für Tests
     var tripArea by mutableStateOf(0)
 
     fun tab(s: Screen) { stack.clear(); stack += s; player = false; failure = false }
     fun open(s: Screen) { stack += s }
     fun over(o: Overlay) { overlays += o }
     fun closeOver() { overlays.removeLastOrNull() }
-    val canGoBack get() = overlays.isNotEmpty() || player || failure || stack.size > 1 || stack.last() != Screen.Home || !asList
+    val canGoBack get() = overlays.isNotEmpty() || player || failure || stack.size > 1 || stack.last() != Screen.Home || !asList || search.isNotEmpty()
+    private var fromPlayer: Screen? = null
+    /** Öffnet eine Liste aus dem Player heraus. Zurück führt wieder in den Player. */
+    fun openFromPlayer(s: Screen) { player = false; open(s); fromPlayer = s }
+
     fun back() {
         when {
             overlays.isNotEmpty() -> closeOver()
             failure -> failure = false
             player -> player = false
-            stack.size > 1 -> stack.removeAt(stack.lastIndex)
+            stack.size > 1 -> if (stack.removeAt(stack.lastIndex) === fromPlayer) { fromPlayer = null; player = true }
             stack.last() != Screen.Home -> tab(Screen.Home)
             !asList && picked != null -> picked = null
+            asList -> search = "" // erst die Suche leeren, dann die App verlassen
             else -> asList = true
         }
     }
@@ -141,7 +153,12 @@ fun Root(app: App, nav: Nav = keptNav) {
         Box(Modifier.fillMaxSize().background(C.sea)) {
             if (!saved.started) { StartScreen(); return@Box }
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
+                // Jeder Bildschirm merkt sich, wie weit geblättert und was gesucht wurde, solange man zu ihm zurückkann.
+                val holder = rememberSaveableStateHolder()
+                val keys = nav.stack.mapIndexed { i, s -> "$i " + when (s) { is Screen.Land -> s.cc; is Screen.Group -> s.title; is Screen.OneList -> s.id; else -> s.toString() } }
+                val seen = remember { HashSet<String>() }
+                SideEffect { (seen - keys.toSet()).forEach { holder.removeState(it); seen -= it }; seen += keys }
+                Box(Modifier.weight(1f)) { holder.SaveableStateProvider(keys.last()) {
                     when (val s = nav.stack.last()) {
                         Screen.Home -> HomeScreen(saved, now)
                         is Screen.Land -> LandScreen(s.cc, now)
@@ -157,12 +174,16 @@ fun Root(app: App, nav: Nav = keptNav) {
                         Screen.Licenses -> LicensesScreen()
                         Screen.LicenseText -> LicenseTextScreen()
                     }
-                }
-                nav.undo?.let { UndoBar(it) }
+                } }
+                if (!nav.player) nav.undo?.let { UndoBar(it) }
                 if (now.station != null && nav.stack.last() != Screen.Trip) MiniPlayer(now)
                 TabBar()
             }
-            if (nav.player && now.station != null) PlayerScreen(saved, now)
+            LaunchedEffect(now.station == null) { if (now.station == null) nav.player = false }
+            if (nav.player && now.station != null) {
+                PlayerScreen(saved, now)
+                nav.undo?.let { Box(Modifier.align(Alignment.BottomCenter).background(C.soft).navigationBarsPadding()) { UndoBar(it) } }
+            }
             val f = now.failure
             if (nav.failure && f != null) FailureScreen(f, now)
             nav.overlays.forEach { Overlays(it, saved, now) }
@@ -207,11 +228,12 @@ private fun MiniPlayer(now: Now) {
             T(s.name, 18, color = Color.White, bold = true, lines = 1)
             T(status(now), 15, color = Color(0xFFBFDDE6), lines = 1)
         }
-        IconButton(Ic.Left, stringResource(R.string.prev), size = 44.dp, fg = Color.White) { radio.previous() }
+        val arrow = if (now.neighbour(1) == null) Color.White.copy(alpha = 0.35f) else Color.White // nur ein Sender in der Reihe
+        IconButton(Ic.Left, stringResource(R.string.prev), size = 44.dp, fg = arrow) { radio.previous() }
         Box(Modifier.size(52.dp).clip(CircleShape).background(C.red).press(stringResource(if (now.on) R.string.pause else R.string.play)) { radio.toggle() }, Alignment.Center) {
             Icon(if (now.on) Ic.Pause else Ic.Play, 24.dp, Color.White)
         }
-        IconButton(Ic.Right, stringResource(R.string.next), size = 44.dp, fg = Color.White) { radio.next() }
+        IconButton(Ic.Right, stringResource(R.string.next), size = 44.dp, fg = arrow) { radio.next() }
     }
 }
 

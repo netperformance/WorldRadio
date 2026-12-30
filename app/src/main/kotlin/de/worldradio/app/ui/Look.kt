@@ -147,8 +147,10 @@ fun PlayDot(on: Boolean, active: Boolean, name: String, size: Dp = 38.dp, onClic
 @Composable
 fun Choice(options: List<String>, selected: Int, modifier: Modifier = Modifier, bg: Color = C.soft, onPick: (Int) -> Unit) =
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        // Bei großer Schrift zählt das längste Wort, sonst würden Wörter mitten durchgetrennt.
+        val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.1f
         options.forEachIndexed { i, o ->
-            Box(Modifier.weight(o.length.coerceAtLeast(6) + 3f).heightIn(min = 46.dp).clip(R14).background(if (i == selected) C.strong else bg)
+            Box(Modifier.weight(if (large) o.split(" ").maxOf { it.length }.coerceAtLeast(o.length / 2) + 2f else o.length.coerceAtLeast(6) + 3f).heightIn(min = 46.dp).clip(R14).background(if (i == selected) C.strong else bg)
                 .selectable(i == selected, role = Role.RadioButton) { onPick(i) }.padding(horizontal = 6.dp, vertical = 4.dp), Alignment.Center) {
                 T(o, 16, color = if (i == selected) C.onStrong else C.ink, medium = true, lines = 2, align = TextAlign.Center)
             }

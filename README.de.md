@@ -151,6 +151,7 @@ app/src/main/kotlin/de/worldradio/app/
   ui/                         Oberfläche mit Jetpack Compose und die Karte
 sender_*.py                   Sender sammeln, zuordnen, prüfen und packen
 orte.tsv.gz                   Ortsnamen (GeoNames)
+landesmitten.txt              Mittelpunkte der Länder, gelten nie als Ort
 webbelege.json.gz             Hinweise auf das Land aus Webseiten der Sender, Wikidata, laut.fm und zeno.fm
 docs/                         Icon und Bilder
 ```

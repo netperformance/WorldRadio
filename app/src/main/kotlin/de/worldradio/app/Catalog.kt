@@ -9,6 +9,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.ln
 import kotlin.math.tan
 
@@ -73,7 +78,10 @@ class Catalog(val date: String, val stations: List<Station>) {
 /** Was nach Qualität und Ausblenden übrig bleibt. */
 class Visible(val stations: List<Station>) {
     val byCountry: Map<String, List<Station>> = stations.groupBy { it.cc }
-    val withPlace: List<Station> = stations.filter { it.hasPlace }
+    val withPlace: List<Station> = stations.filter { Spots.of(it) != null }
+
+    /** Die Reihe, durch die man von diesem Sender aus weiterschaltet: sein Land. */
+    fun around(s: Station) = byCountry[s.cc] ?: listOf(s)
 
     companion object {
         val EMPTY = Visible(emptyList())
@@ -109,6 +117,52 @@ object Mercator {
     fun y(lat: Double): Double {
         val b = lat.coerceIn(-85.0, 85.0)
         return (1 - ln(tan(PI / 4 + Math.toRadians(b) / 2)) / PI) / 2
+    }
+}
+
+/**
+ * Wo der Punkt eines Senders auf der Karte liegt. Viele Sender nennen genau denselben Ort, in Berlin über 200.
+ * Sie werden dicht um den Ort herum verteilt, damit bei größter Vergrößerung jeder seinen eigenen Punkt hat.
+ */
+object Spots {
+    /** Abstand zweier Punkte. Bei größter Vergrößerung sind das [GAP_DP] dp. */
+    const val GAP_DP = 34f
+    private const val GAP = GAP_DP / 400_000f
+
+    class Spot(val x: Float, val y: Float)
+
+    private var known = HashMap<String, Spot?>()
+    private var grid = HashMap<Long, ArrayList<Spot>>()
+
+    private fun key(gx: Int, gy: Int) = gx.toLong() shl 32 or (gy.toLong() and 0xffffffffL)
+
+    /** Neue Senderliste: alle Punkte neu verteilen. */
+    @Synchronized fun reset(stations: List<Station>) {
+        known = HashMap(stations.size * 2); grid = HashMap()
+        val last = HashMap<Pair<Float, Float>, Int>()
+        for (s in stations) known[s.url] = put(s, last)
+    }
+
+    /** Null: Der Ort ist nicht bekannt. Gemerkte Sender, die nicht mehr in der Liste stehen, bekommen hier noch einen Platz. */
+    @Synchronized fun of(s: Station): Spot? = if (s.url in known) known[s.url] else put(s, HashMap()).also { known[s.url] = it }
+
+    private fun put(s: Station, last: HashMap<Pair<Float, Float>, Int>): Spot? {
+        if (!s.hasPlace) return null
+        val x = Mercator.x(s.lon!!.toDouble()); val y = Mercator.y(s.lat!!.toDouble())
+        val place = s.lat to s.lon
+        var i = last[place] ?: 0
+        while (true) {
+            // Goldener Winkel: füllt die Fläche gleichmäßig von innen nach außen.
+            val r = GAP * 0.62 * sqrt(i.toDouble()); val a = i * 2.399963
+            val px = x + r * cos(a); val py = y + r * sin(a)
+            i++
+            val gx = floor(px / GAP).toInt(); val gy = floor(py / GAP).toInt()
+            var free = true
+            for (dx in -1..1) for (dy in -1..1) grid[key(gx + dx, gy + dy)]?.forEach { if (hypot(it.x - px, it.y - py) < GAP * 0.98) free = false }
+            if (!free) continue
+            last[place] = i
+            return Spot(px.toFloat(), py.toFloat()).also { grid.getOrPut(key(gx, gy)) { ArrayList(1) } += it }
+        }
     }
 }
 

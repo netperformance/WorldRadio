@@ -208,14 +208,13 @@ class AppTest {
         ready()
         val m = app.map.value!!
         fun settle() { shot("44_kreis"); rule.mainClock.advanceTimeBy(700); rule.waitForIdle() }
-        val three = markers(m, app.visible.value, Camera.MAX, true).first { it.cc == null && it.count == 3 && it.stuck && it.stations.map { s -> s.name }.toSet().size == 3 }
-        assertTrue(three.atEnd(10_000f)) // schon von weitem, ohne erst ganz hineinzuzoomen
-        nav.camera.x = three.x; nav.camera.y = three.y; nav.camera.zoom = Camera.MAX; settle()
+        val three = app.visible.value.withPlace.groupingBy { it.lat to it.lon }.eachCount().let { n -> markers(m, app.visible.value, 189_900f, true).first { it.listed && !it.noPlace && it.cc == null && it.count == 3 && n[it.stations[0].lat to it.stations[0].lon] == 3 && it.stations.map { s -> s.name }.toSet().size == 3 } }
+        nav.camera.x = three.x; nav.camera.y = three.y; nav.camera.zoom = 189_900f; settle()
         rule.onNodeWithContentDescription("Karte").performTouchInput { click(center) }; settle(); shot("45_kreis_offen")
         assertEquals(three.stations.map { it.url }.toSet(), nav.picked!!.stations.map { it.url }.toSet())
         assertNull(app.radio.now.value.station) // der Tipp auf den Kreis startet nichts
         for (s in three.stations) {
-            rule.onNodeWithContentDescription(rule.activity.getString(R.string.play) + ", " + s.name).performClick(); settle()
+            rule.onAllNodesWithContentDescription(rule.activity.getString(R.string.play) + ", " + s.name).onFirst().performScrollTo().performClick(); settle()
             assertEquals(s.url, app.radio.now.value.station!!.url); assertTrue(nav.picked != null)
         }
         shot("46_kreis_spielt")
@@ -238,7 +237,7 @@ class AppTest {
             nav.camera.x = m.x; nav.camera.y = m.y; nav.camera.zoom = zoom
             val r = red(name); assertTrue("$name rot", r.isNotEmpty())
             val high = r.maxOf { it.second } - r.minOf { it.second }
-            assertTrue("$name: nur eine rote Stelle, $high hoch", high < 110)
+            assertTrue("$name: nur eine rote Stelle, $high hoch", high < 140)
         }
         nav.player = true; shot("52_player_ohne_ort")
         val near = all.first { it.hasPlace }
@@ -252,7 +251,7 @@ class AppTest {
             val i = android.graphics.BitmapFactory.decodeFile(File(System.getProperty("bilder")!!, "55_nachher_$player.png").path)
             val red = (if (player) 0..600 else 380..1000).filter { y -> (0 until i.width step 2).any { x -> i.getPixel(x, y).let { p -> android.graphics.Color.red(p) > 180 && android.graphics.Color.green(p) < 80 } } }
             assertTrue("Player $player: Schild rot", red.isNotEmpty())
-            assertTrue("Player $player: nur das Schild rot, $red", red.last() - red.first() < 70)
+            assertTrue("Player $player: nur das Schild und der Name rot, $red", red.last() - red.first() < 140)
         }
         nav.player = false; app.radio.pause()
     }
@@ -283,13 +282,95 @@ class AppTest {
         }
     }
 
-    /** Kein Kreis darf eine Sackgasse sein: Bei größter Vergrößerung zeigt jeder seine Sender. */
+    /** Kein Kreis darf eine Sackgasse sein: Jeder Tipp teilt ihn, bis jeder Sender seinen eigenen Punkt hat. Geprüft mit allen Kreisen der ganzen Welt. */
     @Test fun kein_kreis_ist_eine_sackgasse() {
         ready()
-        val all = markers(app.map.value!!, app.visible.value, Camera.MAX, true)
-        assertEquals(emptyList<String>(), all.filter { it.single == null && !it.atEnd(Camera.MAX) }.map { "${it.cc} ${it.count}" })
-        assertEquals(app.visible.value.stations.filter { it.hasPlace || app.map.value!!.byCode[it.cc] != null }.size, all.sumOf { it.count })
+        val v = app.visible.value; val map = app.map.value!!
+        class View(val all: List<de.worldradio.app.ui.Marker>) { val by = HashMap<String, de.worldradio.app.ui.Marker>().also { h -> all.forEach { m -> m.stations.forEach { s -> h[s.url] = m } } } }
+        val known = HashMap<Int, View>()
+        fun at(zoom: Float): View { val step = (kotlin.math.ln(zoom) / kotlin.math.ln(1.35f)).toInt(); return known.getOrPut(step) { View(markers(map, v, Math.pow(1.35, step + 0.5).toFloat(), true)) } }
+        val last = at(Camera.MAX)
+        for (s in v.withPlace) assertEquals(s.url, last.by[s.url]?.single?.url)
+        var circles = 0
+        for (zoom in listOf(7_000f, 9_000f, 23_000f, 70_000f, 150_000f, 250_000f)) {
+            val now = at(zoom)
+            assertEquals("bei $zoom fehlt kein Sender mit Ort", v.withPlace.size, now.all.filter { it.cc == null }.sumOf { it.count })
+            for (c in now.all) if (c.cc == null && c.count > 1) {
+                val (x, y, z) = c.split(zoom); val next = at(z); circles++
+                assertTrue("${c.stations[0].name} (${c.count}) teilt sich bei $zoom", c.stations.map { next.by[it.url] }.distinct().size > 1)
+                val out = c.stations.count { val m = next.by[it.url]!!; kotlin.math.abs(m.x - x) * z > 195 || kotlin.math.abs(m.y - y) * z > 190 }
+                assertTrue("${c.stations[0].name} (${c.count}) bei $zoom: $out nicht zu sehen", out < c.count / 2)
+            }
+        }
+        // Von weitem rücken die Kreise vor den Schildern zur Seite.
+        for (zoom in listOf(9_000f, 23_000f)) at(zoom).all.let { a -> val step = Math.pow(1.35, (kotlin.math.ln(zoom) / kotlin.math.ln(1.35f)).toInt() + 0.5)
+            val signs = a.filter { it.noPlace }; assertTrue("Schild für DE bei $zoom", signs.any { it.cc == "DE" })
+            val under = a.count { c -> !c.noPlace && signs.any { kotlin.math.abs(it.x - c.x) * step < 60 && kotlin.math.abs(it.y - c.y) * step < 12 } }
+            // Kein Kreis liegt auf einem anderen.
+            val c = a.filter { !it.noPlace }.sortedBy { it.x }; var piled = 0
+            for (i in c.indices) { var j = i + 1; while (j < c.size && (c[j].x - c[i].x) * step < 48) { if (kotlin.math.hypot(c[i].x - c[j].x, c[i].y - c[j].y) * step < (c[i].r + c[j].r) * 0.6f) piled++; j++ } }
+            assertTrue("bei $zoom liegen $piled Kreise aufeinander", piled == 0)
+            assertTrue("bei $zoom liegen $under Kreise unter Schildern", under == 0) }
+        println("Kreise geprüft: $circles")
+        // Die Schilder "ohne Ort" verdecken keinen Punkt.
+        for (sign in last.all.filter { it.noPlace }) for (s in v.around(sign.stations[0])) last.by[s.url]?.takeIf { it.single != null }?.let { d ->
+            assertFalse("${sign.cc} verdeckt ${s.name}", kotlin.math.abs(d.x - sign.x) * Camera.MAX < 60 && kotlin.math.abs(d.y - sign.y) * Camera.MAX < 17)
+        }
     }
+
+    /**
+     * Aarons Fall aus Angola: Sender gewechselt, derselbe Kreis blieb rot. Schaltet per Pfeil durch ganze Länder, im Player und auf der
+     * großen Karte, bei jeder Vergrößerung. Nach jedem Wechsel steht der richtige Name an genau einer roten Markierung in der Mitte.
+     */
+    private fun durchschalten(cc: String, player: Boolean, zoom: Float?, most: Int = 60) {
+        val map = app.map.value!!; val v = app.visible.value; val all = v.byCountry[cc]!!
+        // Ist das Land zu groß, dann die Sender mit den vollsten Orten zuerst, dazwischen welche ohne Ort.
+        val crowd = v.withPlace.groupingBy { it.lat to it.lon }.eachCount()
+        val list = if (all.size <= most) all else all.filter { it.hasPlace }.sortedByDescending { crowd[it.lat to it.lon] }.take(most * 2 / 3).let { p -> (p + all.filter { !it.hasPlace }.take(most / 3)).shuffled(java.util.Random(1)) }
+        val camera = if (player) nav.playerCamera else nav.camera
+        nav.failure = false; nav.player = player; nav.picked = null
+        camera.own = zoom != null; camera.zoom = zoom ?: 2500f
+        rule.runOnUiThread { app.radio.play(list[0], list) }
+        val view = rule.activity.window.decorView; val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val density = view.width / 390f
+        for (i in list.indices) {
+            if (i > 0) rule.onAllNodesWithContentDescription("Nächster Sender").onLast().performClick()
+            val s = list[i]; val what = "$cc ${if (player) "Player" else "Karte"} ${zoom ?: "von selbst"} ${s.name}"
+            assertEquals(what, s.url, app.radio.now.value.station!!.url)
+            var fault = ""
+            for (attempt in 0..40) {
+                rule.mainClock.advanceTimeBy(600); rule.waitForIdle(); if (attempt > 0) Thread.sleep(25)
+                rule.runOnUiThread { view.draw(Canvas(image)) }
+                val tag = (if (player) nav.tag else nav.homeTag)[0]
+                fault = if (tag == null) "kein Name" else if (tag.name != s.name) "Name ist ${tag.name}" else if (map.place(s) != null && tag.away) "nicht im Bild"
+                    else if (camera.zoom > 10_000f && tag.marker?.let { it.noPlace || it.cc == null || it.stuck } != true) "noch Länder statt Orte" else {
+                    val h = (view.height * (if (player) 0.35f else 0.72f)).toInt(); val from = ((if (player) 100 else 224) * density).toInt()
+                    var red = 0; var far = 0
+                    for (y in from until h step 3) for (x in 0 until view.width step 3) {
+                        val p = image.getPixel(x, y)
+                        if (android.graphics.Color.red(p) > 190 && android.graphics.Color.green(p) in 40..70 && android.graphics.Color.blue(p) < 80) {
+                            if (tag.box.inflate(4f).contains(androidx.compose.ui.geometry.Offset(x.toFloat(), y.toFloat()))) continue
+                            red++
+                            // Alles Rote liegt dicht über dem Namen und gehört zu einer Markierung.
+                            if (y > tag.box.top + 2 || y < tag.box.top - 64 * density || kotlin.math.abs(x - tag.box.center.x) > 90 * density) far++
+                        }
+                    }
+                    if (red < 12) "keine rote Markierung" else if (far > 0) "$far rote Stellen anderswo" else ""
+                }
+                if (fault.isEmpty()) break
+            }
+            if (fault.isNotEmpty()) File(System.getProperty("bilder")!!, "fehler_$cc.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            assertEquals(what, "", fault)
+            wechsel++
+        }
+        app.radio.pause()
+    }
+    private var wechsel = 0
+
+    @Test fun angola_im_player_durchschalten() { ready(); for (z in listOf(null, 3_000f, 23_000f, 70_000f, Camera.MAX)) durchschalten("AO", true, z); println("Wechsel: $wechsel") }
+    @Test fun angola_auf_der_karte_durchschalten() { ready(); for (z in listOf(null, 3_000f, 23_000f, Camera.MAX)) durchschalten("AO", false, z); println("Wechsel: $wechsel") }
+    @Test fun andere_laender_im_player_durchschalten() { ready(); for (cc in listOf("CU", "LU", "DE", "ZA", "JP", "SM")) for (z in listOf(null, 40_000f)) durchschalten(cc, true, z, 30); println("Wechsel: $wechsel") }
+    @Test fun andere_laender_auf_der_karte_durchschalten() { ready(); for (cc in listOf("US", "IS", "FR", "BR", "RO", "FJ")) for (z in listOf(null, 40_000f)) durchschalten(cc, false, z, 30); println("Wechsel: $wechsel") }
 
     @Test fun karte_springt_beim_wechsel_zum_sender_und_zeigt_alle_punkte() {
         ready()
@@ -305,9 +386,110 @@ class AppTest {
         assertTrue(centred(nav.camera, list[1])); assertEquals(list[1], nav.picked?.single); shot("37_sprung")
         nav.camera.zoom = 1500f; nav.camera.own = true // selbst gewählte Vergrößerung bleibt
         app.radio.next(); settle()
-        assertTrue(centred(nav.camera, list[2])); assertEquals(1500f, nav.camera.zoom, 1f)
+        assertTrue(m.byCode["JP"]!!.let { kotlin.math.abs(it.x - nav.camera.x) < 1e-4 }); assertEquals(1500f, nav.camera.zoom, 1f)
         nav.player = true; shot("38_player_punkte")
         app.radio.next(); shot("39_player_ohne_ort")
         app.radio.pause()
+    }
+
+    private fun tap(text: String) { rule.onAllNodesWithText(text).onLast().performClick(); rule.waitForIdle() }
+
+    /** Wege durch die App: Zurück führt immer dahin, wo man herkam, und nichts geht dabei verloren. */
+    @Test fun zurueck_fuehrt_immer_dahin_wo_man_war() {
+        ready(list = true)
+        // Weit nach unten geblättert, Land geöffnet, zurück: Die Liste steht noch an derselben Stelle.
+        rule.runOnIdle { kotlinx.coroutines.runBlocking { nav.countries.scrollToItem(150) } }; rule.waitForIdle()
+        val at = nav.countries.firstVisibleItemIndex; assertTrue(at > 100)
+        nav.open(Screen.Land("DE")); shot("70_land"); rule.runOnIdle { nav.back() }; rule.waitForIdle()
+        assertEquals(at, nav.countries.firstVisibleItemIndex)
+        nav.tab(Screen.Settings); rule.waitForIdle(); nav.tab(Screen.Home); rule.waitForIdle(); assertEquals(at, nav.countries.firstVisibleItemIndex)
+        // Suche: zeigt die Treffer von oben, Zurück leert sie zuerst.
+        nav.search = "deutsch"; shot("71_suche"); assertEquals(0, nav.countries.firstVisibleItemIndex)
+        assertTrue(nav.canGoBack); rule.runOnIdle { nav.back() }; assertEquals("", nav.search); assertFalse(nav.canGoBack)
+        // Vom Schild im Player zur Liste und zurück in den Player.
+        val land = app.visible.value.byCountry["AO"]!!; val s = land.first { !it.hasPlace }
+        app.radio.play(s, land); nav.player = true; shot("72_player")
+        val tag = nav.tag[0]!!
+        rule.onAllNodesWithContentDescription("Karte").onLast().performTouchInput { click(androidx.compose.ui.geometry.Offset(tag.box.center.x, tag.box.top - 30f)) }; shot("73_aus_dem_player")
+        assertFalse(nav.player); assertTrue(nav.stack.last() is Screen.Group || nav.stack.last() is Screen.Land)
+        rule.runOnIdle { nav.back() }; assertTrue(nav.player); assertEquals(Screen.Home, nav.stack.last())
+        rule.runOnIdle { nav.back() }; assertFalse(nav.player); assertFalse(nav.canGoBack)
+        app.radio.pause()
+    }
+
+    @Test fun ausblenden_wirkt_ueberall() {
+        ready { it.copy(recent = emptyList(), goOn = false) }
+        val all = app.visible.value.byCountry["CU"]!!.take(3)
+        all.forEach { app.store.toggle(0, it) }
+        app.radio.play(all[0], all); app.radio.pause(); nav.player = true; shot("74_player_pause")
+        rule.onAllNodesWithContentDescription("Ausblenden").onLast().performClick(); tap("Ausblenden"); shot("75_ausgeblendet_im_player")
+        assertEquals(all[1].url, app.radio.now.value.station!!.url); assertFalse("In der Pause beginnt nichts zu spielen", app.radio.now.value.on)
+        rule.onNodeWithText("Rückgängig").assertExists() // auch im Player zu sehen
+        nav.player = false; nav.tab(Screen.Lists); shot("76_playlisten"); nav.open(Screen.OneList(0)); shot("77_favoriten")
+        rule.onNodeWithText("2 Sender").assertExists()
+        // Hoch rückt vor den vorigen sichtbaren Sender.
+        app.store.hide(all[1]); app.store.unhide(all[0]); app.store.moveUp(0, all[2])
+        assertEquals(listOf(all[2], all[0], all[1]).map { it.url }, app.store.now.favorites.stations.map { it.url })
+        nav.tab(Screen.Lists); nav.open(Screen.OneList(-1)); rule.waitForIdle()
+        app.store.hide(all[0]); app.store.hide(all[2]); shot("78_zuletzt_leer")
+        // Der letzte Sender der Reihe ausgeblendet: Der Player schließt sich, statt einen verschwundenen Sender zu zeigen.
+        all.forEach { app.store.unhide(it) }; app.radio.play(all[0], listOf(all[0])); nav.player = true; rule.waitForIdle()
+        app.radio.hide(all[0]); rule.waitForIdle(); assertNull(app.radio.now.value.station); assertFalse(nav.player); shot("79_nichts_laeuft")
+    }
+
+    @Test fun playlist_auf_der_karte_ist_ganz_zu_sehen_und_der_name_fuehrt_zurueck() {
+        ready { it.copy(goOn = false) }
+        val cu = app.visible.value.byCountry["CU"]!!; val nz = app.visible.value.byCountry["NZ"]!!
+        cu.take(3).forEach { app.store.toggle(0, it) }; rule.waitForIdle()
+        rule.onNodeWithText("Favoriten").performClick(); shot("80_favoriten_kuba"); rule.mainClock.advanceTimeBy(700); shot("80_favoriten_kuba")
+        val land = app.map.value!!.byCode["CU"]!!
+        assertTrue(kotlin.math.abs(land.x - nav.camera.x) * nav.camera.zoom < 150); assertTrue(nav.camera.zoom > 3000)
+        // Ein Sender aus einem anderen Land läuft: Der Name steht trotzdem da, obwohl die Karte nur die Playlist zeigt.
+        app.radio.play(nz[0], nz); shot("81_fremder_sender"); assertEquals(nz[0].name, nav.homeTag[0]!!.name)
+        // Weggeschoben: Der Name bleibt am Rand stehen, ein Tipp führt zurück.
+        nav.camera.x = land.x; nav.camera.y = land.y; shot("82_weggeschoben")
+        val tag = nav.homeTag[0]!!; assertTrue(tag.away)
+        rule.onNodeWithContentDescription("Karte").performTouchInput { click(tag.box.center) }; shot("83_zurueck"); rule.mainClock.advanceTimeBy(700); shot("83_zurueck")
+        assertFalse(nav.homeTag[0]!!.away); assertNull(nav.picked)
+        app.radio.pause()
+    }
+
+    @Test fun neue_senderliste_berichtigt_auch_die_favoriten() {
+        ready()
+        val s = app.visible.value.byCountry["CU"]!![0]
+        app.store.toggle(0, s.copy(cc = "AU", name = "Alter Name"))
+        app.take(app.catalog.value!!)
+        assertEquals(s, app.store.now.favorites.stations.single())
+    }
+
+    @Test fun timer_zeigt_und_behaelt_die_laufende_zeit() {
+        ready(); val l = app.visible.value.byCountry["CU"]!!; app.radio.play(l[0], l)
+        app.radio.setTimer(90); nav.over(Overlay.Timer); rule.waitForIdle()
+        rule.onNodeWithText("Das Radio stoppt in 90 Minuten.").assertExists(); tap("15 min"); rule.onNodeWithText("Das Radio stoppt in 15 Minuten.").assertExists()
+        tap("Timer starten"); assertEquals(15, app.radio.now.value.minutesLeft)
+        nav.over(Overlay.Timer); rule.waitForIdle(); tap("Timer starten"); assertEquals(15, app.radio.now.value.minutesLeft)
+        app.radio.setTimer(0); app.radio.pause()
+    }
+
+    // Jeder Bildschirm in mehreren Aufmachungen, zum Ansehen.
+    @Test fun rundgang_dunkel() = rundgang("dunkel", 1f) { it.copy(look = 1) }
+    @Test @Config(qualifiers = "en-rUS-w360dp-h640dp-xhdpi") fun rundgang_klein_englisch_gross() = rundgang("klein", 1.3f) { it.copy(language = "en") }
+    @Test fun rundgang_hell() = rundgang("hell", 1f) { it }
+
+    private fun rundgang(art: String, schrift: Float, wie: (Saved) -> Saved) {
+        org.robolectric.RuntimeEnvironment.setFontScale(schrift)
+        val v = run { waitFor { app.visible.value.stations.isNotEmpty() }; app.visible.value }
+        val long = v.stations.first { it.name.length > 90 && it.cc == "US" }; val cu = v.byCountry["CU"]!!
+        ready(list = true) { wie(it.copy(playlists = listOf(Playlist(0, "", cu.take(4) + long), Playlist(1, "Eine Playlist mit einem wirklich langen Namen", emptyList())),
+            recent = cu.take(3), hidden = listOf(cu[9], long.copy(url = "x")), songs = listOf(Song("Sehr langer Titel eines Liedes mit vielen Gästen feat. noch jemand", long.name, 1_700_000_000_000)), goOn = false)) }
+        var n = 0
+        fun s(name: String) = shot("R_${art}_%02d_$name".format(n++))
+        s("liste"); nav.search = "xqzt"; s("nichts_gefunden"); nav.search = ""; nav.open(Screen.Land("CU")); s("land"); nav.over(Overlay.Info(long, cu)); s("info"); nav.closeOver()
+        nav.over(Overlay.HideAsk(long)); s("ausblenden"); nav.closeOver(); nav.back(); nav.asList = false; s("karte"); nav.chip = 2; s("leere_playlist_auf_karte"); nav.chip = 1; s("favoriten_auf_karte"); nav.chip = 0
+        app.radio.play(long, cu.take(3) + long); s("karte_mit_sender"); nav.player = true; s("player"); nav.over(Overlay.AddTo(long)); s("aufnehmen"); nav.closeOver(); nav.over(Overlay.Timer); s("timer"); nav.closeOver()
+        app.radio.pause(); app.radio.report(); s("ausfall"); app.radio.dismissFailure(); rule.waitForIdle()
+        nav.tab(Screen.Lists); s("playlisten"); nav.open(Screen.OneList(0)); s("favoriten"); nav.back(); nav.open(Screen.OneList(1)); s("leere_playlist"); nav.over(Overlay.DeleteAsk(1, "Eine Playlist mit einem wirklich langen Namen")); s("loeschen"); nav.closeOver(); nav.over(Overlay.NewList); s("neue_playlist"); nav.closeOver()
+        nav.tab(Screen.Songs); s("lieder"); nav.tab(Screen.Settings); s("einstellungen"); nav.open(Screen.Hidden); s("ausgeblendet"); nav.back(); nav.open(Screen.Quality); s("qualitaet"); nav.back(); nav.open(Screen.ListSettings); s("senderliste"); nav.back(); nav.open(Screen.Licenses); s("lizenzen")
+        nav.tab(Screen.Home); nav.open(Screen.Trip); s("reise")
     }
 }
