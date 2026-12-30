@@ -39,3 +39,10 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# --- Backups and transfer files: never in git ---
+/alte-versionen/
+/schluessel-sicherung/
+*.tgz
+*.zip
+*.bak
