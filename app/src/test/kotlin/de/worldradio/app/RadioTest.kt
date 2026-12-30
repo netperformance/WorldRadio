@@ -117,18 +117,52 @@ class RadioTest {
         waitFor("Lied b") { radio.now.value.song == "Lied b" }
     }
 
-    @Test fun ausfall_meldet_sich_oder_spielt_aus_dem_land_weiter() {
+    @Test fun ausfall_haelt_an_oder_spielt_aus_dem_land_weiter() {
         app.store.edit { it.copy(goOn = false) }
         val bad = station("kaputt")
         radio.play(bad, listOf(bad))
-        waitFor("Ausfall gemeldet") { radio.now.value.failure != null }
-        assertEquals(bad, radio.now.value.failure!!.station); assertFalse(radio.now.value.on)
+        waitFor("Ausfall") { radio.now.value.stuck }
+        assertEquals("der Sender bleibt stehen", bad, radio.now.value.station); assertFalse(radio.now.value.on); assertTrue(bad.url in radio.now.value.down)
         assertTrue(asked.size >= 2) // zweimal versucht
+        radio.toggle(); assertFalse(radio.now.value.stuck); assertTrue(radio.now.value.on) // Tippen versucht es noch einmal
+        waitFor("wieder Ausfall") { radio.now.value.stuck }
         app.store.edit { it.copy(goOn = true) }
-        radio.retryFailed()
-        waitFor("anderer Sender") { radio.now.value.failure != null }
-        assertEquals(bad, radio.now.value.failure!!.station); assertTrue(radio.now.value.station != bad)
+        radio.resume()
+        waitFor("anderer Sender") { radio.now.value.station != bad }
         assertEquals("ohne Liste geht es im selben Land weiter", "DE", radio.now.value.station!!.cc)
+        assertTrue("ausgefallene Sender stehen nicht unter Zuletzt gehört", app.store.now.recent.isEmpty())
+    }
+
+    /** Zurück auf einen ausgefallenen Sender: Es geht in derselben Richtung weiter und nicht wieder dahin, wo man herkam. */
+    @Test fun zurueck_ueberspringt_ausgefallene_sender() {
+        val q = listOf(station("a"), station("kaputt"), station("b"))
+        radio.play(q[2], q); waitFor("b") { radio.now.value.sounding }
+        radio.previous(); waitFor("a") { radio.now.value.sounding && radio.now.value.station == q[0] }
+        assertEquals(setOf(q[1].url), radio.now.value.down)
+    }
+
+    @Test fun kein_sender_der_liste_spielt() {
+        val q = (1..14).map { station("kaputt$it").copy(cc = "") }
+        radio.play(q[0], q); waitFor("Schluss") { radio.now.value.stuck }
+        assertFalse(radio.now.value.on); assertEquals("nach zehn Wechseln ist Schluss", q[10], radio.now.value.station)
+        val p = q.take(3); radio.play(p[0], p); waitFor("kleine Liste") { radio.now.value.stuck }; assertFalse(radio.now.value.on)
+    }
+
+    @Test fun sender_gemeldet_und_wieder_da() {
+        val q = listOf(station("a"), station("b"))
+        radio.play(q[0], q); waitFor("a") { radio.now.value.sounding }
+        radio.report(); waitFor("b") { radio.now.value.sounding && radio.now.value.station == q[1] }
+        assertEquals(setOf(q[0].url), radio.now.value.down)
+        radio.next(); waitFor("a wieder") { radio.now.value.sounding && radio.now.value.station == q[0] }
+        assertTrue("spielt er wieder, ist der Hinweis weg", radio.now.value.down.isEmpty())
+    }
+
+    @Test fun ohne_internet_wartet_der_sender_und_wird_nicht_uebersprungen() {
+        val net = app.getSystemService(android.net.ConnectivityManager::class.java)
+        shadowOf(net).setActiveNetworkInfo(null); assertEquals(null, net.activeNetwork)
+        val q = listOf(station("kaputt"), station("b"))
+        radio.play(q[0], q); waitFor("wartet") { radio.now.value.waiting }
+        assertEquals(q[0], radio.now.value.station); assertTrue(radio.now.value.down.isEmpty()); assertTrue(radio.now.value.on)
     }
 
     /** Aarons Fall: Ein kubanischer Sender fällt aus. Dann kommt der nächste aus der Liste, nicht einer aus Australien. */
@@ -137,7 +171,7 @@ class RadioTest {
         radio.play(q[1], q)
         waitFor("b spielt") { radio.now.value.sounding && radio.now.value.station == q[3] }
         val now = radio.now.value
-        assertEquals(q[1], now.failure!!.station); assertEquals("Reihenfolge der Liste", listOf(q[3], q[4], q[0]), now.failure.options)
+        assertEquals(setOf(q[1].url, q[2].url), now.down); assertFalse(now.stuck)
         assertEquals("Die Liste bleibt", q, now.queue); assertEquals(q[4], now.neighbour(1))
         assertFalse("a war nicht dran", "/a" in asked)
     }
@@ -151,8 +185,8 @@ class RadioTest {
     @Test fun ohne_liste_und_ohne_land_startet_nichts_fremdes() {
         val bad = Station(server.url("/kaputt").toString(), "Sender", "", genres = listOf("pop"), quality = 2)
         radio.play(bad, listOf(bad))
-        waitFor("Ausfall") { radio.now.value.failure != null }
-        assertFalse(radio.now.value.on); assertEquals(null, radio.now.value.failure!!.queue); assertTrue(radio.now.value.failure!!.options.isNotEmpty())
+        waitFor("Ausfall") { radio.now.value.stuck }
+        assertFalse(radio.now.value.on); assertEquals(bad, radio.now.value.station)
     }
 
     @Test fun einschlaftimer_blendet_aus_und_stoppt() {

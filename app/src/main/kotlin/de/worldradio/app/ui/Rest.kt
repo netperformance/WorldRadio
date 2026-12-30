@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import de.worldradio.app.BuildConfig
-import de.worldradio.app.Failure
 import de.worldradio.app.Now
 import de.worldradio.app.R
 import de.worldradio.app.Radio
@@ -122,8 +121,8 @@ fun PlayerScreen(saved: Saved, now: Now) {
             }
             Row(Modifier.fillMaxWidth().height(box).clip(R14).background(C.soft).padding(16.dp, 12.dp, 12.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    T(stringResource(R.string.now_playing), 15, color = C.muted)
-                    T(if (now.waiting || now.on && !now.sounding) status(now) else now.song.ifEmpty { stringResource(R.string.no_song) }, if (now.song.isEmpty()) 16 else 19, bold = now.song.isNotEmpty(), lines = 2)
+                    T(stringResource(if (now.stuck) R.string.not_playing else R.string.now_playing), 15, color = C.muted)
+                    T(if (now.waiting || now.stuck || now.on && !now.sounding) status(now) else now.song.ifEmpty { stringResource(R.string.no_song) }, if (now.song.isEmpty()) 16 else 19, bold = now.song.isNotEmpty(), lines = 2)
                 }
                 if (now.song.isNotEmpty()) {
                     val kept = saved.songs.any { it.title == now.song && it.station == s.name }
@@ -163,29 +162,6 @@ private fun androidx.compose.foundation.layout.RowScope.Tool(ic: Ic, text: Strin
     Column(Modifier.weight(1f).heightIn(min = 64.dp).clip(R14).press(null, onClick), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Icon(ic, 26.dp, color); T(text, 14, color = color, medium = true, lines = 1)
     }
-
-@Composable
-fun FailureScreen(f: Failure, now: Now) {
-    val app = LocalApp.current; val nav = LocalNav.current; val s = f.station
-    val playsOther = now.on && now.station != null && now.station.url != s.url
-    Page(s.name, listOfNotNull(countryName(s.cc), genre(s)).joinToString(" · "), { app.radio.dismissFailure(); nav.failure = false }) {
-        LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
-            item {
-                Column(Modifier.padding(20.dp).clip(RoundedCornerShape(18.dp)).background(C.alarm).padding(18.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Ic.Warn, 28.dp, C.redText)
-                        Column { T(stringResource(R.string.fail_title), 20, bold = true)
-                            T(stringResource(R.string.fail_text), 16, Modifier.padding(top = 4.dp))
-                            if (playsOther) T(stringResource(R.string.fail_switched, now.station.name), 16, Modifier.padding(top = 8.dp)) }
-                    }
-                    WideButton(stringResource(R.string.retry), Modifier.fillMaxWidth().padding(top = 16.dp), bg = C.card) { app.radio.retryFailed() }
-                }
-                if (f.options.isNotEmpty()) T(stringResource(if (f.queue != null) R.string.up_next else R.string.similar), 17, Modifier.padding(20.dp, 4.dp, 20.dp, 8.dp), bold = true)
-            }
-            items(f.options, key = { it.url }) { ListRow(it, now, f.queue ?: f.options, withCountry = true) }
-        }
-    }
-}
 
 // ---- Playlisten und Lieder
 
@@ -431,7 +407,7 @@ fun LicensesScreen() {
     val nav = LocalNav.current; val context = LocalContext.current
     Page(stringResource(R.string.licenses), onBack = nav::back) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
-            T(stringResource(R.string.license_copy), 18, bold = true)
+            Link(stringResource(R.string.license_copy), "https://aaron.de") { open(context, "https://aaron.de") }
             T(stringResource(R.string.license_text), 16, Modifier.padding(top = 6.dp, bottom = 16.dp), color = C.muted)
             WideButton(stringResource(R.string.license_read), Modifier.fillMaxWidth()) { nav.open(Screen.LicenseText) }
             Heading(stringResource(R.string.license_parts))

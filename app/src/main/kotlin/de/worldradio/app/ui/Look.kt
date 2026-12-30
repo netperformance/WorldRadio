@@ -68,16 +68,16 @@ import de.worldradio.app.R
 class Colors(
     val dark: Boolean, val sea: Color, val land: Color, val border: Color, val card: Color, val soft: Color,
     val ink: Color, val muted: Color, val line: Color, val strong: Color, val onStrong: Color, val bar: Color,
-    val off: Color, val alarm: Color,
+    val off: Color,
     val red: Color = Color(0xFFC8371F), val redText: Color = red, val blue: Color = Color(0xFF1F6FD6),
 )
 
 val Light = Colors(false, Color(0xFFBFDDE6), Color(0xFFF7F5EC), Color(0xFFB9B29A), Color.White, Color(0xFFE4EFF3),
     Color(0xFF12303F), Color(0xFF48626E), Color(0xFFD5E3E8), Color(0xFF12303F), Color.White, Color(0xFF12303F),
-    Color(0xFF6F8792), Color(0xFFFBE6E1))
+    Color(0xFF6F8792))
 val Dark = Colors(true, Color(0xFF0B1F2A), Color(0xFF1D4356), Color(0xFF3F6A7F), Color(0xFF12303F), Color(0xFF1E4254),
     Color(0xFFF1F6F8), Color(0xFFA9C3CE), Color(0xFF29505F), Color(0xFFBFDDE6), Color(0xFF12303F), Color(0xFF08171F),
-    Color(0xFF5F7883), Color(0xFF4A231C), redText = Color(0xFFFF8A73))
+    Color(0xFF5F7883), redText = Color(0xFFFF8A73))
 
 val LocalColors = staticCompositionLocalOf { Light }
 val C @Composable get() = LocalColors.current

@@ -40,6 +40,8 @@
     <string name="q4s">FLAC, braucht viel Datenvolumen</string>
     <string name="now_playing">Läuft gerade</string>
     <string name="no_song">Der Sender schickt keinen Titel</string>
+    <string name="unreachable">Gerade nicht erreichbar</string>
+    <string name="not_playing">Angehalten</string>
     <string name="connecting">Verbinde …</string>
     <string name="waiting_net">Warte auf Internet …</string>
     <string name="save_song">Lied merken</string>
@@ -94,12 +96,6 @@
     <string name="songs_none">Tippe im Player auf „Lied merken“, um dir ein Lied zu merken.</string>
     <string name="on_spotify">Bei Spotify suchen</string>
     <string name="on_youtube">Bei YouTube suchen</string>
-    <string name="fail_title">Der Sender spielt gerade nicht</string>
-    <string name="fail_text">In deinen Playlisten bleibt er erhalten. Versuch es später noch einmal.</string>
-    <string name="retry">Nochmal versuchen</string>
-    <string name="similar">Ähnliche Sender</string>
-    <string name="fail_switched">Stattdessen läuft jetzt: %1$s</string>
-    <string name="up_next">Als Nächstes in der Liste</string>
     <string name="language">Sprache</string>
     <string name="like_phone">Wie das Handy</string>
     <string name="even">Lautstärke angleichen</string>
@@ -158,7 +154,7 @@
     <string name="yesterday">gestern, %1$s</string>
     <string name="about">Über WorldRadio</string>
     <string name="licenses">Lizenzen</string>
-    <string name="license_sub">Apache License 2.0 · © 2026 Aaron Kreis</string>
+    <string name="license_sub">Apache License 2.0 · © 2026 Aaron Kreis (aaron.de)</string>
     <string name="license_copy">Copyright 2026 Aaron Kreis (aaron.de)</string>
     <string name="license_text">WorldRadio ist Open Source unter der Apache License 2.0. Bei jeder Weitergabe müssen der Lizenztext und der Copyright-Hinweis erhalten bleiben.</string>
     <string name="license_read">Lizenztexte lesen</string>

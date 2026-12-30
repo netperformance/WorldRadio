@@ -121,8 +121,7 @@ class AppTest {
         shot("11_player_timer")
         nav.over(Overlay.Timer); shot("12_timer"); nav.closeOver()
         nav.over(Overlay.AddTo(list[0])); shot("14_aufnehmen"); nav.closeOver()
-        app.radio.report(); shot("15_ausfall")
-        app.radio.dismissFailure(); nav.tab(Screen.Lists); shot("16_playlisten")
+        nav.tab(Screen.Lists); shot("16_playlisten")
         nav.open(Screen.OneList(1)); shot("17_playlist")
         nav.tab(Screen.Songs); shot("18_lieder")
         nav.tab(Screen.Home); nav.open(Screen.Trip); shot("19_reise")
@@ -153,9 +152,11 @@ class AppTest {
 
     @Test fun lizenz_steht_in_den_einstellungen() {
         ready(); nav.tab(Screen.Settings)
-        rule.onNodeWithText("Lizenzen").performScrollTo(); shot("40_einstellungen_unten")
+        rule.onNodeWithText("Apache License 2.0 · © 2026 Aaron Kreis (aaron.de)").assertExists(); rule.onNodeWithText("Lizenzen").performScrollTo(); shot("40_einstellungen_unten")
         rule.onNodeWithText("Lizenzen").performClick(); shot("41_lizenzen")
         rule.onNodeWithText("Copyright 2026 Aaron Kreis (aaron.de)").assertExists()
+        rule.onNodeWithText("Copyright 2026 Aaron Kreis (aaron.de)").performClick()
+        assertEquals("https://aaron.de", shadowOf(rule.activity.application).nextStartedActivity.dataString)
         rule.onNodeWithText("Lizenztexte lesen").performClick(); shot("42_lizenztext")
         val icon = rule.activity.getDrawable(R.mipmap.ic_launcher)!!
         val image = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888)
@@ -328,7 +329,7 @@ class AppTest {
         val crowd = v.withPlace.groupingBy { it.lat to it.lon }.eachCount()
         val list = if (all.size <= most) all else all.filter { it.hasPlace }.sortedByDescending { crowd[it.lat to it.lon] }.take(most * 2 / 3).let { p -> (p + all.filter { !it.hasPlace }.take(most / 3)).shuffled(java.util.Random(1)) }
         val camera = if (player) nav.playerCamera else nav.camera
-        nav.failure = false; nav.player = player; nav.picked = null
+        nav.player = player; nav.picked = null
         camera.own = zoom != null; camera.zoom = zoom ?: 2500f
         rule.runOnUiThread { app.radio.play(list[0], list) }
         val view = rule.activity.window.decorView; val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -523,6 +524,31 @@ class AppTest {
     @Test @Config(qualifiers = "en-rUS-w360dp-h640dp-xhdpi") fun rundgang_klein_englisch_gross() = rundgang("klein", 1.3f) { it.copy(language = "en") }
     @Test fun rundgang_hell() = rundgang("hell", 1f) { it }
 
+    @Suppress("UNCHECKED_CAST")
+    private val state get() = Radio::class.java.getDeclaredField("state").apply { isAccessible = true }.get(app.radio) as kotlinx.coroutines.flow.MutableStateFlow<Now>
+    private fun down(s: Station, stuck: Boolean) { if (stuck) app.radio.pause(); state.value = state.value.copy(down = setOf(s.url), stuck = stuck) }
+
+    /** Aarons Fall: Platina FM fällt aus. Die Ansicht bleibt, wo sie ist, und der nächste Sender läuft. */
+    @Test fun ausfall_laesst_die_ansicht_stehen() {
+        val dead = okhttp3.mockwebserver.MockWebServer().apply { dispatcher = object : okhttp3.mockwebserver.Dispatcher() { override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) = okhttp3.mockwebserver.MockResponse().setResponseCode(500) }; start() }
+        val ao = run { waitFor { app.visible.value.stations.isNotEmpty() }; app.visible.value.byCountry["AO"]!! }
+        ready(list = true)
+        for (view in listOf("Land", "Player", "Karte", "Playlist")) {
+            // Die Liste zeigt den echten Sender, seine Adresse führt im Test ins Leere.
+            val list = if (view == "Playlist") (0..30).map { ao[it].copy(url = dead.url("/$view$it").toString()) } else ao
+            if (view == "Playlist") app.store.edit { it.copy(playlists = listOf(Playlist(0, "", list))) }
+            nav.tab(Screen.Home); nav.asList = view != "Karte"
+            when (view) { "Land" -> nav.open(Screen.Land("AO")); "Playlist" -> { nav.tab(Screen.Lists); nav.open(Screen.OneList(0)) } }
+            rule.runOnUiThread { app.radio.play(list[7], list) }; rule.waitForIdle(); if (view == "Player") nav.player = true
+            val before = Triple(nav.stack.toList(), nav.player, nav.asList)
+            waitFor { rule.mainClock.advanceTimeBy(200); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200)); app.radio.now.value.station!!.url != list[7].url }
+            assertEquals(view, before, Triple(nav.stack.toList(), nav.player, nav.asList)); assertTrue(nav.overlays.isEmpty())
+            assertTrue(view, list[7].url in app.radio.now.value.down); shot("96_ausfall_$view")
+            app.radio.pause()
+        }
+        dead.shutdown()
+    }
+
     private fun rundgang(art: String, schrift: Float, wie: (Saved) -> Saved) {
         org.robolectric.RuntimeEnvironment.setFontScale(schrift)
         val v = run { waitFor { app.visible.value.stations.isNotEmpty() }; app.visible.value }
@@ -534,7 +560,7 @@ class AppTest {
         s("liste"); nav.search = "xqzt"; s("nichts_gefunden"); nav.search = ""; nav.open(Screen.Land("CU")); s("land"); nav.over(Overlay.Info(long, cu)); s("info"); nav.closeOver()
         nav.over(Overlay.HideAsk(long)); s("ausblenden"); nav.closeOver(); nav.back(); nav.asList = false; s("karte"); nav.chip = 2; s("leere_playlist_auf_karte"); nav.chip = 1; s("favoriten_auf_karte"); nav.chip = 0
         app.radio.play(long, cu.take(3) + long); s("karte_mit_sender"); nav.player = true; s("player"); nav.over(Overlay.AddTo(long)); s("aufnehmen"); nav.closeOver(); nav.over(Overlay.Timer); s("timer"); nav.closeOver()
-        app.radio.pause(); app.radio.report(); s("ausfall"); app.radio.dismissFailure(); rule.waitForIdle()
+        down(long, true); s("player_ausfall"); nav.player = false; nav.tab(Screen.Home); s("karte_ausfall"); nav.asList = true; nav.open(Screen.Land("CU")); app.radio.play(cu[2], cu); down(cu[1], false); s("land_ausfall"); nav.over(Overlay.Info(cu[1], cu)); s("info_ausfall"); nav.closeOver()
         nav.tab(Screen.Lists); s("playlisten"); nav.open(Screen.OneList(0)); s("favoriten"); nav.back(); nav.open(Screen.OneList(1)); s("leere_playlist"); nav.over(Overlay.DeleteAsk(1, "Eine Playlist mit einem wirklich langen Namen")); s("loeschen"); nav.closeOver(); nav.over(Overlay.NewList); s("neue_playlist"); nav.closeOver()
         nav.tab(Screen.Songs); s("lieder"); nav.tab(Screen.Settings); s("einstellungen"); nav.open(Screen.Hidden); s("ausgeblendet"); nav.back(); nav.open(Screen.Quality); s("qualitaet"); nav.back(); nav.open(Screen.ListSettings); s("senderliste"); nav.back(); nav.open(Screen.Licenses); s("lizenzen")
         nav.tab(Screen.Home); nav.open(Screen.Trip); s("reise")

@@ -94,23 +94,6 @@ private val DANCE = listOf("dance", "house", "techno", "edm", "disco", "trance",
 
 fun Station.isDance() = genres.any { g -> DANCE.any { g.contains(it, ignoreCase = true) } }
 
-/** Ähnlich heißt: gemeinsames Genre zählt am meisten, dann das Land, dann der gleiche Ton. */
-fun similar(to: Station, from: Visible, count: Int): List<Station> {
-    val genres = to.genres.mapTo(HashSet()) { it.lowercase() }
-    fun score(s: Station): Int {
-        val common = s.genres.count { it.lowercase() in genres }
-        return common * 4 + (if (s.cc == to.cc) 3 else 0) + (if (s.quality >= to.quality) 1 else 0)
-    }
-    val host = hostOf(to.url)
-    return from.stations.asSequence()
-        .filter { it.url != to.url && hostOf(it.url) != host } // gleicher Server ist wohl auch gestört
-        .map { it to score(it) }.filter { it.second > 1 }
-        .sortedByDescending { it.second }.take(count * 4).toList().shuffled()
-        .sortedByDescending { it.second }.take(count).map { it.first }
-}
-
-fun hostOf(url: String) = url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
-
 /** Web-Mercator, x und y jeweils 0..1. */
 object Mercator {
     fun x(lon: Double) = (lon + 180) / 360

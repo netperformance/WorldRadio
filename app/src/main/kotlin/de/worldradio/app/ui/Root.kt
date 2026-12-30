@@ -83,7 +83,6 @@ class Nav {
     val stack = mutableStateListOf<Screen>(Screen.Home)
     val overlays = mutableStateListOf<Overlay>()
     var player by mutableStateOf(false)
-    var failure by mutableStateOf(false)
     var undo by mutableStateOf<Station?>(null)
     // Startseite
     var asList by mutableStateOf(true) // die App beginnt mit der Liste
@@ -100,11 +99,11 @@ class Nav {
     val tag = arrayOfNulls<Tag>(1) // Namensschild auf der Karte im Player, für Tests
     var tripArea by mutableStateOf(0)
 
-    fun tab(s: Screen) { stack.clear(); stack += s; player = false; failure = false }
+    fun tab(s: Screen) { stack.clear(); stack += s; player = false }
     fun open(s: Screen) { stack += s }
     fun over(o: Overlay) { overlays += o }
     fun closeOver() { overlays.removeLastOrNull() }
-    val canGoBack get() = overlays.isNotEmpty() || player || failure || stack.size > 1 || stack.last() != Screen.Home || !asList || search.isNotEmpty()
+    val canGoBack get() = overlays.isNotEmpty() || player || stack.size > 1 || stack.last() != Screen.Home || !asList || search.isNotEmpty()
     private var fromPlayer: Screen? = null
     /** Öffnet eine Liste aus dem Player heraus. Zurück führt wieder in den Player. */
     fun openFromPlayer(s: Screen) { player = false; open(s); fromPlayer = s }
@@ -112,7 +111,6 @@ class Nav {
     fun back() {
         when {
             overlays.isNotEmpty() -> closeOver()
-            failure -> failure = false
             player -> player = false
             stack.size > 1 -> if (stack.removeAt(stack.lastIndex) === fromPlayer) { fromPlayer = null; player = true }
             stack.last() != Screen.Home -> tab(Screen.Home)
@@ -148,7 +146,6 @@ fun Root(app: App, nav: Nav = keptNav) {
     }
     CompositionLocalProvider(LocalApp provides app, LocalNav provides nav, LocalColors provides if (dark) Dark else Light,
         LocalContext provides context, LocalConfiguration provides config, LocalResources provides context.resources) {
-        LaunchedEffect(now.failure) { nav.failure = now.failure != null }
         BackHandler(nav.canGoBack) { nav.back() }
         Box(Modifier.fillMaxSize().background(C.sea)) {
             if (!saved.started) { StartScreen(); return@Box }
@@ -184,8 +181,6 @@ fun Root(app: App, nav: Nav = keptNav) {
                 PlayerScreen(saved, now)
                 nav.undo?.let { Box(Modifier.align(Alignment.BottomCenter).background(C.soft).navigationBarsPadding()) { UndoBar(it) } }
             }
-            val f = now.failure
-            if (nav.failure && f != null) FailureScreen(f, now)
             nav.overlays.forEach { Overlays(it, saved, now) }
         }
     }
@@ -205,6 +200,7 @@ private fun UndoBar(s: Station) {
 @Composable
 fun status(now: Now): String = when {
     now.waiting -> stringResource(R.string.waiting_net)
+    now.stuck -> stringResource(R.string.unreachable)
     now.on && !now.sounding -> stringResource(R.string.connecting)
     now.song.isNotEmpty() -> now.song
     else -> listOfNotNull(countryName(now.station?.cc.orEmpty()), now.station?.let { genre(it) }).joinToString(" · ")

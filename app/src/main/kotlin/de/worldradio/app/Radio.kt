@@ -37,9 +37,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.ceil
 
-/** Ein ausgefallener Sender und was es stattdessen gibt. [queue] ist die Liste, aus der [options] stammt, null: nur ähnliche Sender. */
-data class Failure(val station: Station, val options: List<Station>, val queue: List<Station>?)
-
 data class Now(
     val station: Station? = null,
     /** Der Nutzer will hören, auch wenn gerade noch verbunden wird. */
@@ -50,13 +47,17 @@ data class Now(
     val queue: List<Station> = emptyList(),
     val timerEnd: Long = 0, // SystemClock.elapsedRealtime, 0: aus
     val minutesLeft: Int = 0,
-    val failure: Failure? = null,
+    /** Gerade nicht erreichbare Sender. Sie stehen mit einem Hinweis in den Listen und lassen sich jederzeit wieder antippen. */
+    val down: Set<String> = emptySet(),
+    /** Der laufende Sender ist ausgefallen, und es geht nicht von selbst mit einem anderen weiter. */
+    val stuck: Boolean = false,
     val hidden: Set<String> = emptySet(),
 ) {
-    /** Alle Sender der Reihe nach dem laufenden, am Ende geht es vorne weiter. */
-    fun following(): List<Station> {
+    /** Alle Sender der Reihe nach dem laufenden, am Ende geht es vorne weiter. Mit [way] -1 andersherum. */
+    fun following(way: Int): List<Station> {
         val i = queue.indexOfFirst { it.url == station?.url }
-        return (queue.drop(i + 1) + queue.take(maxOf(i, 0))).filter { it.url !in hidden }
+        val all = (queue.drop(i + 1) + queue.take(maxOf(i, 0))).filter { it.url !in hidden }
+        return if (way < 0) all.asReversed() else all
     }
 
     /** Der nächste oder vorherige Sender. Ausgeblendete werden übersprungen, bleiben aber in der Reihe, falls sie zurückgeholt werden. */
@@ -129,6 +130,8 @@ class Radio(
     private var timer: Job? = null
     private var attempts = 0
     private val failed = HashSet<String>() // seit der letzten Wahl des Nutzers ausgefallen
+    private val downSince = HashMap<String, Long>()
+    private var way = 1 // zuletzt vor oder zurück, in diese Richtung geht es nach einem Ausfall weiter
     private var asHls = false
     private var wasHeard = false
     private var pausedAt = 0L
@@ -159,6 +162,7 @@ class Radio(
 
     fun play(station: Station, queue: List<Station>) {
         failed.clear()
+        way = 1
         start(station, queue)
     }
 
@@ -176,7 +180,8 @@ class Radio(
     fun resume() {
         val s = state.value.station ?: return
         if (state.value.on) return
-        state.update { it.copy(on = true, failure = null) }
+        failed.clear()
+        state.update { it.copy(on = true, stuck = false) }
         // Radio läuft weiter, während Pause ist. Nach kurzer Zeit deshalb neu verbinden statt Altes zu spielen.
         val stale = SystemClock.elapsedRealtime() - pausedAt > 8_000 || main.player.playbackState != Player.STATE_READY
         if (stale) { attempts = 0; load(main, s, true) } else main.player.play()
@@ -188,7 +193,7 @@ class Radio(
 
     private fun step(by: Int) {
         val n = state.value
-        n.neighbour(by)?.let { play(it, n.queue) }
+        n.neighbour(by)?.let { play(it, n.queue); way = by }
     }
 
     fun hide(s: Station) {
@@ -199,22 +204,21 @@ class Radio(
             else {
                 // In der Pause beginnt durch das Ausblenden nichts zu spielen, der nächste Sender steht nur bereit.
                 pause(); main.player.stop()
-                state.update { it.copy(station = n, song = "", sounding = false, failure = null) }
+                state.update { it.copy(station = n, song = "", sounding = false, stuck = false) }
             }
         }
         store.hide(s)
     }
 
-    fun retryFailed() { state.value.failure?.let { play(it.station, state.value.queue) } }
-    fun report() { state.value.station?.let { s -> state.update { it.copy(failure = failure(s, s)) } } }
-    fun dismissFailure() = state.update { it.copy(failure = null) }
+    /** Der Nutzer meldet, dass der Sender nicht spielt. Dann geht es mit dem nächsten weiter, wie bei einem Ausfall. */
+    fun report() { failed.clear(); way = 1; giveUp(true) }
 
     // ---- Starten und Vorladen
 
     private fun start(s: Station, queue: List<Station>) {
         listOf(starting, retry, watchdog, preload, steady).forEach { it?.cancel() }
         attempts = 0; asHls = false; wasHeard = false
-        state.update { it.copy(station = s, on = true, sounding = false, waiting = false, song = "", failure = null,
+        state.update { it.copy(station = s, on = true, sounding = false, waiting = false, song = "", stuck = false,
             queue = if (queue.any { q -> q.url == s.url }) queue else listOf(s) + queue) }
         val ready = spare?.takeIf { it.station?.url == s.url && !it.broken && it.player.playbackState != Player.STATE_IDLE }
         if (ready != null) {
@@ -234,7 +238,6 @@ class Radio(
             load(main, s, true)
             applyVolume()
         }
-        store.heard(s)
     }
 
     private fun load(deck: Deck, s: Station, play: Boolean) {
@@ -261,7 +264,7 @@ class Radio(
         val n = state.value
         val current = n.station?.url == s.url
         val line = listOfNotNull(
-            n.song.takeIf { current && it.isNotEmpty() } ?: s.genres.firstOrNull()?.replaceFirstChar { it.uppercase() },
+            context.app.text(R.string.unreachable).takeIf { current && n.stuck } ?: n.song.takeIf { current && it.isNotEmpty() } ?: s.genres.firstOrNull()?.replaceFirstChar { it.uppercase() },
             context.app.text(R.string.timer_line, n.minutesLeft).takeIf { n.timerEnd > 0 },
         ).joinToString(" · ")
         return MediaMetadata.Builder().setTitle(s.name).setArtist(line).setStation(s.name)
@@ -287,7 +290,9 @@ class Radio(
         state.update { it.copy(sounding = yes, waiting = if (yes) false else it.waiting) }
         steady?.cancel()
         if (!yes) return
+        if (!wasHeard) state.value.station?.let { store.heard(it) } // nur was wirklich zu hören war, steht unter "Zuletzt gehört"
         wasHeard = true
+        state.value.station?.let { s -> if (downSince.remove(s.url) != null) state.update { it.copy(down = it.down - s.url) } }
         steady = scope.launch {
             delay(3_000)
             preloadNext()
@@ -334,31 +339,34 @@ class Radio(
         state.value.station?.let { load(main, it, true) }
     }
 
-    private fun giveUp() {
+    private fun giveUp(always: Boolean = false) {
         val s = state.value.station ?: return
         failed += s.url
-        val f = failure(state.value.failure?.station ?: s, s)
-        if (store.now.goOn && failed.size <= MAX_SWITCHES && f.queue != null) {
-            start(f.options.first(), f.queue)
-        } else {
-            pause()
-            main.player.stop()
-        }
-        state.update { it.copy(failure = f) }
+        // "Gerade nicht erreichbar" gilt nicht ewig: Nach einer halben Stunde verschwindet der Hinweis.
+        val time = SystemClock.elapsedRealtime()
+        downSince[s.url] = time
+        downSince.values.removeAll { time - it > 30 * 60_000L }
+        state.update { it.copy(down = downSince.keys.toSet()) }
+        val next = if ((always || store.now.goOn) && failed.size <= MAX_SWITCHES) substitute(s) else null
+        if (next != null) { start(next.first, next.second); return }
+        pause()
+        main.player.stop()
+        state.update { it.copy(stuck = true) }
+        describe()
     }
 
     /**
      * Nach [last] geht es mit der Liste weiter, aus der er gewählt wurde. Ist dort nichts mehr übrig, mit seinem Land.
-     * Ähnliche Sender aus aller Welt werden nur angeboten und nie von selbst gestartet.
+     * Ein fremdes Land wird nie von selbst gestartet.
      */
-    private fun failure(shown: Station, last: Station): Failure {
+    private fun substitute(last: Station): Pair<Station, List<Station>>? {
         val n = state.value
         val country = if (last.cc.isEmpty()) emptyList() else visible.value.byCountry[last.cc].orEmpty()
         for (queue in listOf(n.queue, country)) {
-            val next = n.copy(station = last, queue = queue).following().filter { it.url !in failed && it.url != last.url }.take(20)
-            if (next.isNotEmpty()) return Failure(shown, next, queue)
+            val next = n.copy(station = last, queue = queue).following(way).firstOrNull { it.url !in failed && it.url != last.url }
+            if (next != null) return next to queue
         }
-        return Failure(shown, similar(last, visible.value, 6), null)
+        return null
     }
 
     // ---- Einschlaftimer

@@ -83,11 +83,4 @@ class DataTest {
         assertEquals("https://a.b/c?d=1&e=2", Radio.firstAddress("<track><location>https://a.b/c?d=1&amp;e=2</location></track>"))
         assertTrue(Radio.isPlaylistFile("http://a/b.PLS?x=1")); assertTrue(!Radio.isPlaylistFile("http://a/b.m3u8"))
     }
-
-    @Test fun aehnliche_sender_passen() {
-        waitFor { app.visible.value.stations.isNotEmpty() }
-        val s = app.visible.value.byCountry["DE"]!!.first { "jazz" in it.genres }
-        val l = similar(s, app.visible.value, 6)
-        assertEquals(6, l.size); assertTrue(l.all { it.url != s.url && it.genres.any { g -> g in s.genres } })
-    }
 }

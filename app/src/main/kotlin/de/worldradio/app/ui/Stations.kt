@@ -90,6 +90,12 @@ val QUALITY = listOf(R.string.q0, R.string.q1, R.string.q2, R.string.q3, R.strin
 @Composable fun soundText(s: Station): String = stringResource(QUALITY[s.quality]) +
     listOfNotNull(s.codec.ifEmpty { null }, if (s.bitrate > 0) "${s.bitrate} kbps" else null).joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" }
 
+/** Dezenter Hinweis an einem ausgefallenen Sender. Er bleibt antippbar, vielleicht geht er schon wieder. */
+@Composable
+fun Unreachable() = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Icon(Ic.Warn, 15.dp, C.muted); T(stringResource(R.string.unreachable), 15, color = C.muted, lines = 1)
+}
+
 @Composable
 fun StationRow(s: Station, now: Now, sub: String, onPlay: () -> Unit, onOpen: () -> Unit, actions: @Composable () -> Unit) {
     val radio = LocalApp.current.radio
@@ -98,7 +104,7 @@ fun StationRow(s: Station, now: Now, sub: String, onPlay: () -> Unit, onOpen: ()
         PlayDot(active && now.on, active, s.name) { if (active) radio.toggle() else onPlay() }
         Column(Modifier.weight(1f).press(null, onOpen).padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
             T(s.name, 18, bold = true, lines = 1)
-            T(sub, 15, color = C.muted, lines = 1)
+            if (s.url in now.down && !(active && now.on)) Unreachable() else T(sub, 15, color = C.muted, lines = 1)
         }
         actions()
     }
@@ -333,6 +339,7 @@ fun StationInfo(s: Station, queue: List<Station>, now: Now, onClose: () -> Unit)
             T(s.name, 25, bold = true, lines = 3)
             T(listOfNotNull(s.region.ifEmpty { null }, countryName(s.cc)).joinToString(", "), 16, Modifier.padding(top = 5.dp), color = C.muted)
             T(listOfNotNull(genre(s), stringResource(R.string.quality_is, soundText(s))).joinToString(" · "), 16, Modifier.padding(top = 3.dp), color = C.muted)
+            if (s.url in now.down && !run) Unreachable()
         }
         IconButton(Ic.Close, stringResource(R.string.close), onClick = onClose)
     }
