@@ -394,6 +394,53 @@ class AppTest {
 
     private fun tap(text: String) { rule.onAllNodesWithText(text).onLast().performClick(); rule.waitForIdle() }
 
+    /** Aarons Fall: Der laufende Sender steht ganz unten in der Liste, der Pfeil spielt den nächsten. Seine Zeile muss danach ganz zu sehen sein. */
+    @Test fun liste_scrollt_zum_laufenden_sender_mit() {
+        val v = run { waitFor { app.visible.value.stations.isNotEmpty() }; app.visible.value }
+        val ao = v.byCountry["AO"]!!; val cu = v.byCountry["CU"]!!.take(30)
+        ready(list = true) { it.copy(goOn = false, playlists = listOf(Playlist(0, "", cu)), recent = ao.take(30)) }
+        val height = rule.activity.window.decorView.height
+        fun settle() { repeat(4) { rule.mainClock.advanceTimeBy(500); rule.waitForIdle(); Thread.sleep(10) } }
+        /** Die Zeile des laufenden Senders liegt ganz zwischen Kopf und Abspielleiste. */
+        fun seen(what: String) {
+            val s = app.radio.now.value.station!!
+            val bar = rule.onAllNodesWithContentDescription("Nächster Sender").onLast().fetchSemanticsNode().boundsInRoot.top - 28
+            // Der Knopf am Anfang der Zeile, nicht das "Pause" der Leiste.
+            val row = rule.onAllNodesWithContentDescription("Pause, " + s.name).fetchSemanticsNodes().map { it.boundsInRoot }
+            assertTrue("$what: ${s.name} ist zu sehen, $row, Leiste $bar", row.any { it.height > 90 && it.bottom <= bar && it.top > height * 0.1 })
+        }
+        fun arrow(name: String) { rule.onAllNodesWithContentDescription(name).onLast().performClick(); settle() }
+        fun walk(what: String, list: List<Station>) {
+            rule.runOnUiThread { app.radio.play(list[0], list) }; settle(); seen(what)
+            for (n in 0..list.size) { arrow("Nächster Sender"); seen("$what vor $n") } // über das Ende hinaus zum Anfang
+            for (n in 0..3) { arrow("Voriger Sender"); seen("$what zurück $n") } // und vom Anfang ans Ende
+        }
+        nav.open(Screen.Land("AO")); rule.waitForIdle(); walk("Land", ao); shot("90_land")
+        // Im Player weitergeschaltet: Die Liste darunter ist nach dem Schließen schon an der richtigen Stelle.
+        rule.runOnUiThread { app.radio.play(ao[0], ao) }; settle(); nav.player = true; rule.waitForIdle()
+        repeat(25) { rule.runOnUiThread { app.radio.next() }; rule.waitForIdle() }; settle(); nav.player = false; settle(); seen("nach dem Player")
+        // Selbst woanders hingescrollt: bleibt stehen, bis der Sender wechselt.
+        rule.onAllNodesWithContentDescription("Pause, " + app.radio.now.value.station!!.name).onFirst().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, 90f)) }; advanceEventTime(300); up() }; settle()
+        // Ausgeblendet: Der nächste Sender ist zu sehen.
+        arrow("Nächster Sender"); seen("nach eigenem Scrollen"); rule.runOnUiThread { app.radio.hide(app.radio.now.value.station!!) }; settle(); waitFor { app.visible.value.byCountry["AO"]!!.size == ao.size - 1 }; settle(); seen("nach dem Ausblenden")
+        // Während die Liste zu ist, läuft ein anderer Sender: Beim Zurückkommen und beim ersten Öffnen ist er zu sehen.
+        val open = app.visible.value.byCountry["AO"]!!
+        for (n in listOf(3, 60, 30)) { nav.tab(Screen.Songs); rule.runOnUiThread { app.radio.play(open[n], open) }; settle(); nav.tab(Screen.Home); nav.open(Screen.Land("AO")); settle(); seen("frisch geöffnet $n") }
+        nav.open(Screen.Quality); settle(); rule.runOnUiThread { app.radio.play(open[2], open) }; settle(); rule.runOnIdle { nav.back() }; settle(); seen("zurückgekommen")
+        // Länderliste: das Land ist markiert und geht mit, wenn der nächste Sender aus einem anderen Land kommt.
+        nav.back(); settle(); val za = v.byCountry["ZA"]!![0]
+        rule.runOnUiThread { app.radio.play(za, listOf(za, open[0])) }; settle(); rule.onNodeWithText("Südafrika").assertExists(); shot("95_laender")
+        arrow("Nächster Sender"); rule.onNodeWithText("Angola").assertExists()
+        nav.tab(Screen.Lists); nav.open(Screen.OneList(0)); rule.waitForIdle(); walk("Favoriten", cu); shot("91_favoriten")
+        nav.tab(Screen.Lists); nav.open(Screen.OneList(-1)); rule.waitForIdle(); val recent = app.store.now.let { it.shown(it.recent) }; walk("Zuletzt", recent); shot("92_zuletzt")
+        nav.tab(Screen.Home); nav.search = "cuba"; shot("93_suche"); val hits = v.stations.filter { it.name.contains("cuba", true) }.sortedBy { !it.name.startsWith("cuba", true) }.take(200)
+        assertTrue(hits.size > 8); walk("Suche", hits.filter { h -> app.store.now.hidden.none { it.url == h.url } }); shot("93_suche"); nav.search = ""
+        // Die kleine Liste auf der Karte.
+        nav.asList = false; val rest = app.visible.value.byCountry["AO"]!!.filter { Spots.of(it) == null }
+        nav.picked = de.worldradio.app.ui.Marker(0.55f, 0.53f, rest, "AO", true); rule.waitForIdle(); walk("Karte", rest); shot("94_karte")
+        app.radio.pause()
+    }
+
     /** Wege durch die App: Zurück führt immer dahin, wo man herkam, und nichts geht dabei verloren. */
     @Test fun zurueck_fuehrt_immer_dahin_wo_man_war() {
         ready(list = true)

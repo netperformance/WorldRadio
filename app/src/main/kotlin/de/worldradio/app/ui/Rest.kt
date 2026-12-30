@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -217,12 +218,18 @@ const val RECENT = -1L
 fun OneListScreen(id: Long, saved: Saved, now: Now) {
     val app = LocalApp.current; val nav = LocalNav.current
     val p = saved.playlists.firstOrNull { it.id == id }
-    val list = remember(id, saved.recent, saved.hidden, p) { saved.shown(if (id == RECENT) saved.recent else p?.stations.orEmpty()) }
+    // "Zuletzt gehört" ordnet sich nicht um, solange man hinschaut. Sonst spränge jeder angespielte Sender nach oben und die Pfeile liefen durcheinander.
+    val order = remember(id) { saved.recent }
+    val list = remember(id, saved.recent, saved.hidden, p) {
+        saved.shown(if (id != RECENT) p?.stations.orEmpty() else saved.recent.filter { s -> order.none { it.url == s.url } } + order)
+    }
     val title = if (id == RECENT) stringResource(R.string.recent_long) else p?.let { playlistName(it) }.orEmpty()
     Page(title, nStations(list.size), nav::back, action = {
         if (id > 0) IconButton(Ic.Trash, stringResource(R.string.delete_playlist), size = 52.dp, bg = C.card) { nav.over(Overlay.DeleteAsk(id, title)) }
     }) {
-        LazyColumn(Modifier.fillMaxSize()) {
+        val scroll = rememberLazyListState()
+        FollowPlaying(scroll, list, now, 1) // darüber stehen die Knöpfe
+        LazyColumn(Modifier.fillMaxSize(), scroll) {
             if (list.isNotEmpty()) item {
                 Row(Modifier.padding(20.dp, 20.dp, 20.dp, 14.dp), Arrangement.spacedBy(10.dp)) {
                     WideButton(stringResource(R.string.play), Modifier.weight(1f), C.red, Color.White) { app.radio.play(list.first(), list) }

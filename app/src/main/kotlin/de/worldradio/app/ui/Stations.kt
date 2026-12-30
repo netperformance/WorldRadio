@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.location.LocationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -33,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -61,6 +65,7 @@ import de.worldradio.app.isDance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.text.NumberFormat
@@ -106,6 +111,44 @@ fun ListRow(s: Station, now: Now, queue: List<Station>, withCountry: Boolean = f
     StationRow(s, now, sub, { radio.play(s, queue) }, { nav.over(Overlay.Info(s, queue)) }) {
         IconButton(Ic.Hide, s.name + ", " + stringResource(R.string.hide), size = 44.dp, icon = 22.dp, fg = C.muted) { nav.over(Overlay.HideAsk(s)) }
         IconButton(Ic.Plus, s.name + ", " + stringResource(R.string.add_title), size = 44.dp) { nav.over(Overlay.AddTo(s)) }
+    }
+}
+
+/** Hält den laufenden Sender in einer Senderliste im Blick. [before]: Einträge über dem ersten Sender. [rows] null: Die Suche läuft noch. */
+@Composable
+fun FollowPlaying(list: LazyListState, rows: List<Station>?, now: Now, before: Int = 0, atOpen: Boolean = true, onMove: (Int) -> Unit = {}) {
+    val url = now.station?.url.orEmpty()
+    Follow(list, url, remember(rows, url, before) { rows?.indexOfFirst { it.url == url }?.let { if (it < 0) it else before + it } }, atOpen, onMove)
+}
+
+/**
+ * Wechselt, was läuft ([url]), scrollt die Liste so weit mit, dass der Eintrag [index] ganz zu sehen ist, egal ob per Pfeil, im Player,
+ * auf dem Sperrbildschirm oder nach einem Ausfall. Ist er schon zu sehen oder scrollt der Nutzer gerade selbst, bleibt alles stehen.
+ * [atOpen]: auch beim ersten Öffnen dorthin, so wie die Karte. Beim Zurückkommen nur, wenn inzwischen etwas anderes läuft.
+ */
+@Composable
+fun Follow(list: LazyListState, url: String, index: Int?, atOpen: Boolean, onMove: (Int) -> Unit = {}) {
+    var seen by rememberSaveable { mutableStateOf(if (atOpen) "" else url) }
+    var since by remember { mutableLongStateOf(0L) }
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(url, index) {
+        if (index == null) return@LaunchedEffect
+        val time = SystemClock.uptimeMillis()
+        // Kurz nach dem Wechsel kann die Zeile noch verrutschen, zum Beispiel weil der vorige Sender ausgeblendet wurde.
+        if (url != seen) since = time else if (time - since > 1_500) return@LaunchedEffect
+        val first = seen.isEmpty()
+        seen = url
+        if (index < 0 || dragged) return@LaunchedEffect
+        val i: Int = index
+        val info = snapshotFlow { list.layoutInfo }.first { it.totalItemsCount > i && it.visibleItemsInfo.isNotEmpty() }
+        val row = info.visibleItemsInfo.firstOrNull { it.index == i }
+        if (row != null && row.offset >= info.viewportStartOffset && row.offset + row.size <= info.viewportEndOffset) return@LaunchedEffect
+        // Eine Zeile Abstand zum Rand, damit auch der Nachbar zu sehen ist.
+        val size = row?.size ?: info.visibleItemsInfo.last().size
+        val above = i < list.firstVisibleItemIndex || row != null && row.offset < info.viewportStartOffset
+        val offset = if (above) -size else -(info.viewportEndOffset - info.viewportStartOffset - 2 * size).coerceAtLeast(0)
+        onMove(i)
+        if (first) list.scrollToItem(i, offset) else list.animateScrollToItem(i, offset)
     }
 }
 
@@ -264,7 +307,9 @@ private fun GroupCard(m: Marker, rows: List<Station>?, all: Boolean, now: Now, l
             IconButton(Ic.Close, stringResource(R.string.close)) { nav.picked = null }
         }
         if (rows != null) key(m) {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = listHeight)) { items(rows, key = { it.url }) { ListRow(it, now, rows, m.cc == null) } }
+            val list = rememberLazyListState()
+            FollowPlaying(list, rows, now)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = listHeight), list) { items(rows, key = { it.url }) { ListRow(it, now, rows, m.cc == null) } }
         }
     }
 }
@@ -337,15 +382,29 @@ private fun CountryList(visible: Visible, now: Now) {
     Column(Modifier.padding(top = 14.dp).fillMaxSize().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card)) {
         if (q.isEmpty()) Choice(listOf(stringResource(R.string.sort_az), stringResource(R.string.sort_count)), if (nav.byCount) 1 else 0, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp)) { nav.byCount = it == 1 }
         LaunchedEffect(nav.countries) { snapshotFlow { nav.search.trim() to nav.byCount }.drop(1).collect { nav.countries.scrollToItem(0) } }
+        // Wie auf der Karte ist das Land des laufenden Senders rot. Kommt der nächste Sender aus einem anderen Land, geht die Liste mit.
+        val playing = now.station?.cc
+        if (q.isEmpty()) Follow(nav.countries, playing.orEmpty(), remember(shown, playing, nav.byCount) {
+            var n = 0; var at = -1
+            shown.forEachIndexed { i, land ->
+                if (!nav.byCount && land.cc.isNotEmpty() && (i == 0 || letter(shown[i - 1].name) != letter(land.name))) n++
+                if (land.cc == playing) at = n
+                n++
+            }
+            at
+        }, false)
+        // Über den Treffern stehen zwei Überschriften und die gefundenen Länder.
+        if (q.isNotEmpty()) FollowPlaying(nav.countries, hits, now, shown.size + if (shown.isEmpty()) 1 else 2, false)
         LazyColumn(Modifier.fillMaxSize(), nav.countries) {
             if (q.isNotEmpty() && shown.isNotEmpty()) item { T(stringResource(R.string.countries), 16, Modifier.padding(20.dp, 14.dp, 20.dp, 2.dp), color = C.redText, bold = true) }
             shown.forEachIndexed { i, land ->
                 if (q.isEmpty() && !nav.byCount && land.cc.isNotEmpty() && (i == 0 || letter(shown[i - 1].name) != letter(land.name)))
                     item(key = "#" + letter(land.name)) { T(letter(land.name), 16, Modifier.padding(20.dp, 12.dp, 20.dp, 2.dp), color = C.redText, bold = true) }
                 item(key = "land" + land.cc) {
-                    Column(Modifier.press { nav.open(Screen.Land(land.cc)) }) {
+                    val on = land.cc == playing
+                    Column(Modifier.background(if (on) C.soft else C.card).press { nav.open(Screen.Land(land.cc)) }) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 53.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                            T(land.name, 18, Modifier.weight(1f), lines = 2)
+                            T(land.name, 18, Modifier.weight(1f), color = if (on) C.redText else C.ink, bold = on, lines = 2)
                             T(num(land.count), 16, color = C.muted)
                             Spacer(Modifier.width(8.dp)); Icon(Ic.Right, 18.dp, C.muted)
                         }
@@ -382,12 +441,13 @@ private fun StationsPage(title: String, all: List<Station>, now: Now, withCountr
     Page(title, nStations(all.size), nav::back, head = {
         Field(q, stringResource(R.string.search_station), Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp)) { q = it }
     }) {
-        if (saved.qualities.size < 5) QualityHint(saved)
+        if (saved.qualities.size < 5 && !withCountry) QualityHint(saved) // Listen aus einem Kreis stehen schon fest
         // Wer oben steht, bleibt oben: Sonst verschwindet ein zurückgeholter erster Sender über dem Rand.
         val list = rememberLazyListState()
         var top by rememberSaveable { mutableStateOf(true) }
         LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress to list.firstVisibleItemIndex }.collect { (moving, first) -> if (moving) top = first == 0 } }
         LaunchedEffect(rows) { if (top) list.scrollToItem(0) }
+        FollowPlaying(list, rows, now) { top = it <= 1 }
         LazyColumn(Modifier.fillMaxSize().padding(top = 6.dp), list) {
             if (rows == null) return@LazyColumn
             items(rows, key = { it.url }) { ListRow(it, now, rows, withCountry) }
