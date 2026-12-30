@@ -406,7 +406,7 @@ fun TripScreen(now: Now) {
             Box(Modifier.height(52.dp).clip(R14).background(C.card).padding(horizontal = 16.dp), Alignment.Center) { T(stringResource(R.string.trip), 22, bold = true) }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card).padding(20.dp)) {
-            if (s != null) Row(Modifier.padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (s != null) Row(Modifier.padding(bottom = 16.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).press { nav.player = true }) {
                     T(stringResource(R.string.trip_in, listOfNotNull(s.region.ifEmpty { null }, countryName(s.cc)).joinToString(", ")), 16, color = C.muted, lines = 2)
                     T(s.name, 27, bold = true, lines = 2)

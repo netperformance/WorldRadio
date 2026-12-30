@@ -12,10 +12,13 @@ Braucht nur Python ab 3.10, keine Zusatzpakete.
 """
 import gzip
 import json
+import math
 import os
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
+
+from sender_laender import ORTE, glatt
 
 EINFACH, GUT, SEHR_GUT, VERLUSTFREI, UNBEKANNT = 1, 2, 3, 4, 0
 
@@ -56,6 +59,35 @@ def orte_laden(ordner):
     return orte
 
 
+def staedte_ergaenzen(zeilen):
+    """Heisst die Region wie eine Stadt (Berlin, Hamburg), bekommt ein Sender ohne Koordinaten die Stadtmitte.
+
+    Viele Regionen heissen nur zufaellig wie eine Stadt (California, Virginia). Darum zaehlen nur solche,
+    bei denen mindestens vier Sender mit Koordinaten zu 90 % hoechstens 25 km von der Stadt entfernt sind."""
+    if not ORTE.exists():
+        return 0
+    stadt, weiten = {}, defaultdict(list)
+    with gzip.open(ORTE, "rt", encoding="utf-8") as f:
+        for zeile in f:
+            t = zeile.rstrip("\n").split("\t")
+            if t[0] == "O":
+                k = t[1], glatt(t[2])
+                stadt[k] = max(stadt.get(k, (-1,)), (int(t[5]), float(t[3]), float(t[4])))
+    for z in zeilen:
+        ort = stadt.get((z[2], glatt(z[3])))
+        if ort and z[4]:
+            b, l = float(z[4]), float(z[5])
+            weiten[z[2], glatt(z[3])].append(111 * math.hypot(ort[1] - b, (ort[2] - l) * math.cos(math.radians(b))))
+    sicher = {k for k, w in weiten.items() if len(w) >= 4 and sum(x < 25 for x in w) >= .9 * len(w)}
+    neu = 0
+    for z in zeilen:
+        k = z[2], glatt(z[3])
+        if not z[4] and k in sicher:
+            z[4], z[5] = f"{stadt[k][1]:.3f}", f"{stadt[k][2]:.3f}"
+            neu += 1
+    return neu
+
+
 def packen(ordner, ziel):
     with open(ordner / "senderliste.json", encoding="utf-8") as f:
         daten = json.load(f)
@@ -70,17 +102,18 @@ def packen(ordner, ziel):
         hat_ort = breite is not None and laenge is not None
         mit_ort += hat_ort
         genres = [feld(g) for g in s["genres"] if len(g) <= 30][:4]
-        zeilen.append("\t".join([
+        zeilen.append([
             s["url"], feld(s["name"])[:160], s["landescode"], feld(ort.get("region")),
             f"{breite:.3f}" if hat_ort else "", f"{laenge:.3f}" if hat_ort else "",
             "|".join(g.replace("|", " ") for g in genres), s["codec"],
-            str(s["bitrate"]) if q or s["codec"] == "FLAC" and s["bitrate"] <= 9999 else "", str(q)]))
+            str(s["bitrate"]) if q or s["codec"] == "FLAC" and s["bitrate"] <= 9999 else "", str(q)])
+    ergaenzt = staedte_ergaenzen(zeilen)
     kopf = f"WR1\t{daten['stand']}\t{len(zeilen)}"
-    roh = "\n".join([kopf, *zeilen]).encode("utf-8")
+    roh = "\n".join([kopf, *("\t".join(z) for z in zeilen)]).encode("utf-8")
     neu = ziel.with_name(ziel.name + ".neu")
     neu.write_bytes(gzip.compress(roh, 9, mtime=0))
     os.replace(neu, ziel)
-    print(f"{ziel.name}: {len(zeilen)} Sender, {mit_ort} mit Ort, {ziel.stat().st_size / 1e6:.1f} MB")
+    print(f"{ziel.name}: {len(zeilen)} Sender, {mit_ort + ergaenzt} mit Ort ({ergaenzt} davon nur Stadtmitte), {ziel.stat().st_size / 1e6:.1f} MB")
     return stufen
 
 

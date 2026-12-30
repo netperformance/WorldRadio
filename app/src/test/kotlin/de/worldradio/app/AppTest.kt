@@ -257,6 +257,32 @@ class AppTest {
         nav.player = false; app.radio.pause()
     }
 
+    @Test fun knoepfe_im_player_springen_nicht() = ruhig("normal", 1f)
+    @Test fun knoepfe_im_player_springen_nicht_grosse_schrift() = ruhig("grosse_schrift", 1.5f)
+    @Test @Config(qualifiers = "de-rDE-w360dp-h640dp-xhdpi") fun knoepfe_im_player_springen_nicht_kleines_handy() = ruhig("klein", 1f)
+
+    /** Aarons Fall: Je nach Name und Titel war alles darüber unterschiedlich hoch, und die Knöpfe sprangen. */
+    private fun ruhig(art: String, schrift: Float) {
+        org.robolectric.RuntimeEnvironment.setFontScale(schrift)
+        ready()
+        @Suppress("UNCHECKED_CAST")
+        val state = Radio::class.java.getDeclaredField("state").apply { isAccessible = true }.get(app.radio) as kotlinx.coroutines.flow.MutableStateFlow<Now>
+        val names = listOf("FIP", "Radio luanda fm line", "WWW Mega Wumm Radio XXL", "Radio Nacional de Angola - Canal A und noch ein sehr langer Name dazu")
+        val songs = listOf("", "Kurz - Lied", "Tempero do Céu - É de Jesus - Clipe Oficial und noch viel mehr Text dahinter")
+        val list = names.mapIndexed { i, n -> Station("http://x/$i", n, "AO", if (i % 2 == 0) "Luanda" else "", genres = if (i > 1) listOf("Nachrichten und Gespräche") else emptyList()) }
+        state.value = Now(list[0], on = true, sounding = true, queue = list); nav.player = true
+        fun places(): List<Int> { rule.waitForIdle(); return listOf(
+            rule.onAllNodesWithContentDescription("Pause").onLast(), rule.onAllNodesWithContentDescription("Voriger Sender").onLast(), rule.onAllNodesWithContentDescription("Nächster Sender").onLast(),
+            rule.onAllNodesWithText("Playlisten").onLast(), rule.onAllNodesWithText("Zufall").onLast()).flatMap { it.fetchSemanticsNode().boundsInRoot.let { b -> listOf(b.top.toInt(), b.bottom.toInt()) } } }
+        val first = places()
+        assertTrue("alles auf dem Bildschirm: $first", first.last() <= rule.activity.window.decorView.height)
+        for ((i, s) in list.withIndex()) for ((j, song) in songs.withIndex()) for (sounding in listOf(true, false)) {
+            state.value = Now(s, on = true, sounding = sounding, song = song, queue = list)
+            assertEquals("${s.name} / $song / $sounding", first, places())
+            if (sounding && (i to j) in listOf(0 to 0, 1 to 2, 3 to 0, 3 to 2)) shot("60_${art}_$i$j")
+        }
+    }
+
     /** Kein Kreis darf eine Sackgasse sein: Bei größter Vergrößerung zeigt jeder seine Sender. */
     @Test fun kein_kreis_ist_eine_sackgasse() {
         ready()

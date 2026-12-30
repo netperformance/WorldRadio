@@ -52,6 +52,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
 import de.worldradio.app.BuildConfig
 import de.worldradio.app.Failure
 import de.worldradio.app.Now
@@ -101,12 +103,15 @@ fun PlayerScreen(saved: Saved, now: Now) {
             }
         }
         Column(Modifier.weight(0.62f).fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card).swipe(radio::next, radio::previous)
-            .navigationBarsPadding().padding(20.dp, 24.dp, 20.dp, 10.dp), Arrangement.SpaceBetween) {
-            Column {
-                T(s.name, if (s.name.length > 24) 28 else 36, bold = true, lines = 2)
+            .navigationBarsPadding().padding(20.dp, 24.dp, 20.dp, 10.dp)) {
+            // Alles unter dem Namen hat feste Höhen. Name und Titel dürfen kurz oder lang sein, die Knöpfe bleiben stehen.
+            Column(Modifier.weight(1f)) {
+                T(s.name, if (s.name.length > 24) 28 else 36, Modifier.weight(1f, fill = false), bold = true, lines = 2)
                 T(listOfNotNull(listOfNotNull(s.region.ifEmpty { null }, countryName(s.cc)).joinToString(", "), genre(s)).joinToString(" · "), 18, Modifier.padding(top = 6.dp), color = C.muted, lines = 2)
             }
-            Row(Modifier.fillMaxWidth().clip(R14).background(C.soft).padding(16.dp, 12.dp, 12.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            // Platz für die Überschrift (15) und zwei Zeilen Titel (19), wächst mit der Schriftgröße des Handys.
+            val box = with(LocalDensity.current) { 15.sp.toDp() * 1.3f + 19.sp.toDp() * 2.6f } + 25.dp
+            Row(Modifier.fillMaxWidth().height(box).clip(R14).background(C.soft).padding(16.dp, 12.dp, 12.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     T(stringResource(R.string.now_playing), 15, color = C.muted)
                     T(if (now.waiting || now.on && !now.sounding) status(now) else now.song.ifEmpty { stringResource(R.string.no_song) }, if (now.song.isEmpty()) 16 else 19, bold = now.song.isNotEmpty(), lines = 2)
@@ -116,6 +121,7 @@ fun PlayerScreen(saved: Saved, now: Now) {
                     WideButton(stringResource(if (kept) R.string.song_saved else R.string.save_song), bg = if (kept) C.strong else C.card, fg = if (kept) C.onStrong else C.ink, height = 48.dp) { app.store.toggleSong(now.song, s.name) }
                 }
             }
+            Spacer(Modifier.weight(0.25f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clip(R14).press(stringResource(R.string.prev)) { radio.previous() }.padding(vertical = 6.dp)) {
                     Icon(Ic.Left, 28.dp); T(now.neighbour(-1)?.name.orEmpty(), 15, color = C.muted, medium = true, lines = 1)
@@ -127,6 +133,7 @@ fun PlayerScreen(saved: Saved, now: Now) {
                     Icon(Ic.Right, 28.dp); T(now.neighbour(1)?.name.orEmpty(), 15, color = C.muted, medium = true, lines = 1)
                 }
             }
+            Spacer(Modifier.weight(0.25f))
             Column {
                 Line()
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
