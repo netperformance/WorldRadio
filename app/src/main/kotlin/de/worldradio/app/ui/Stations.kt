@@ -172,9 +172,9 @@ fun HomeScreen(saved: Saved, now: Now) {
                     IconButton(Ic.Shuffle, stringResource(R.string.trip), size = 52.dp, bg = C.card) { nav.open(Screen.Trip) }
                 }
                 Row(Modifier.fillMaxWidth().clip(R14).background(C.card).padding(4.dp)) {
-                    listOf(R.string.map, R.string.list).forEachIndexed { i, t ->
-                        val on = nav.asList == (i == 1)
-                        Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) C.strong else C.card).press { nav.asList = i == 1 }, Alignment.Center) {
+                    listOf(R.string.list, R.string.map).forEachIndexed { i, t ->
+                        val on = nav.asList == (i == 0)
+                        Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) C.strong else C.card).press { nav.asList = i == 0 }, Alignment.Center) {
                             T(stringResource(t), color = if (on) C.onStrong else C.ink, medium = true)
                         }
                     }

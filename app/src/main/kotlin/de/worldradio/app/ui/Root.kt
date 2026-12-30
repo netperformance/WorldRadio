@@ -84,7 +84,7 @@ class Nav {
     var failure by mutableStateOf(false)
     var undo by mutableStateOf<Station?>(null)
     // Startseite
-    var asList by mutableStateOf(false)
+    var asList by mutableStateOf(true) // die App beginnt mit der Liste
     var chip by mutableStateOf(0)
     var search by mutableStateOf("")
     var byCount by mutableStateOf(false)
@@ -97,7 +97,7 @@ class Nav {
     fun open(s: Screen) { stack += s }
     fun over(o: Overlay) { overlays += o }
     fun closeOver() { overlays.removeLastOrNull() }
-    val canGoBack get() = overlays.isNotEmpty() || player || failure || stack.size > 1 || stack.last() != Screen.Home || picked != null || asList
+    val canGoBack get() = overlays.isNotEmpty() || player || failure || stack.size > 1 || stack.last() != Screen.Home || !asList
     fun back() {
         when {
             overlays.isNotEmpty() -> closeOver()
@@ -105,8 +105,8 @@ class Nav {
             player -> player = false
             stack.size > 1 -> stack.removeAt(stack.lastIndex)
             stack.last() != Screen.Home -> tab(Screen.Home)
-            picked != null -> picked = null
-            else -> asList = false
+            !asList && picked != null -> picked = null
+            else -> asList = true
         }
     }
 }

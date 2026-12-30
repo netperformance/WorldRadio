@@ -54,7 +54,7 @@ class ReadmeBilder {
             rule.runOnUiThread { view.draw(Canvas(image)) }
             File(ordner, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        shot("1_karte")
+        nav.asList = false; shot("1_karte")
         nav.asList = true; shot("2_laender"); nav.asList = false
         val m = app.map.value!!; val g = m.byCode["DE"]!!
         nav.camera.x = g.x; nav.camera.y = g.y; nav.camera.zoom = 9000f; shot("3_karte_nah")

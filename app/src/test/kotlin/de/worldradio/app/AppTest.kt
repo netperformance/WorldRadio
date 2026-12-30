@@ -45,9 +45,10 @@ class AppTest {
     private val app: App = ApplicationProvider.getApplicationContext()
     private val nav = Nav()
 
-    private fun ready(started: Boolean = true, change: (Saved) -> Saved = { it }) {
+    private fun ready(started: Boolean = true, list: Boolean = false, change: (Saved) -> Saved = { it }) {
         waitFor { app.catalog.value != null && app.map.value != null && app.visible.value.stations.isNotEmpty() }
         app.store.edit { change(it.copy(started = started)) }
+        assertTrue(nav.asList); nav.asList = list
         rule.setContent { Root(app, nav) }
         rule.waitForIdle()
     }
@@ -71,10 +72,14 @@ class AppTest {
     private fun de(n: Int) = app.visible.value.byCountry["DE"]!![n]
 
     @Test fun weg_karte_liste_land_sender_ausblenden_und_zurueck() {
-        ready()
-        shot("01_karte")
-        rule.onNodeWithText("Liste").performClick()
+        ready(list = true) // so beginnt die App
         shot("02_liste")
+        rule.onNodeWithText("Afghanistan").assertExists(); assertFalse(nav.canGoBack)
+        fun x(t: String) = rule.onNodeWithText(t).fetchSemanticsNode().boundsInRoot.left
+        assertTrue(x("Liste") < x("Karte"))
+        rule.onNodeWithText("Karte").performClick(); assertFalse(nav.asList); shot("01_karte")
+        rule.runOnIdle { nav.back() }; assertTrue(nav.asList) // Zurück führt von der Karte zur Liste
+        rule.onNodeWithText("Karte").performClick(); rule.onNodeWithText("Liste").performClick(); shot("02_liste")
         rule.onNodeWithText("Afghanistan").performClick()
         shot("03_land")
         val s = app.visible.value.byCountry["AF"]!!.first { it.name == "Afghan Aykhanum Radio" }
@@ -153,7 +158,7 @@ class AppTest {
         File(System.getProperty("bilder")!!, "43_icon.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
-    @Test fun erster_start() { ready(started = false); shot("30_start") }
+    @Test fun erster_start() { ready(started = false, list = true); shot("30_start") }
 
     @Test fun karte_mit_orten_teilt_sich_beim_hineinzoomen() {
         ready()
