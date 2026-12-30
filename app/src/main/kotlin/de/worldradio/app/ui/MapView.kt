@@ -36,7 +36,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
-import de.worldradio.app.Country
 import de.worldradio.app.MapCut
 import de.worldradio.app.Mercator
 import de.worldradio.app.R
@@ -116,12 +115,12 @@ class Marker(val x: Float, val y: Float, val stations: List<Station>, val cc: St
     val r = if (noPlace) 38f else if (cc == null && count == 1) 9f else max(if (count > 999) 24f else 18f, 11 + sqrt(count.toFloat()) * 0.21f)
 }
 
-/** Legt fest, was bei dieser Vergrößerung zu sehen ist. Läuft im Hintergrund. */
-fun markers(map: WorldMap, visible: Visible, zoom: Float, places: Boolean): List<Marker> {
+/** Legt fest, was bei dieser Vergrößerung zu sehen ist. Läuft im Hintergrund. Das Land [keep] fällt nie aus Platzmangel weg. */
+fun markers(map: WorldMap, visible: Visible, zoom: Float, places: Boolean, keep: String? = null): List<Marker> {
     val out = ArrayList<Marker>()
     if (!places) {
         for ((cc, l) in visible.byCountry) map.byCode[cc]?.let { out += Marker(it.x, it.y, l, cc, false) }
-        return spread(out, zoom)
+        return spread(out, zoom, keep)
     }
     val cell = CELL / zoom
     val grid = HashMap<Long, ArrayList<Station>>()
@@ -139,12 +138,12 @@ fun markers(map: WorldMap, visible: Visible, zoom: Float, places: Boolean): List
         // Hat kein Sender des Landes einen Ort, ist es ein normaler Länderkreis.
         if (rest.isNotEmpty()) out += Marker(c.x, c.y, rest, cc, rest.size < l.size)
     }
-    return if (span) out else spread(out, zoom)
+    return if (span) out else spread(out, zoom, keep)
 }
 
 /** Schiebt überlappende Kreise auseinander und lässt kleine weg, die kaum Platz hätten. */
-private fun spread(all: List<Marker>, zoom: Float): List<Marker> {
-    val sorted = all.sortedByDescending { it.count }
+private fun spread(all: List<Marker>, zoom: Float, first: String?): List<Marker> {
+    val sorted = all.sortedByDescending { if (first != null && it.cc == first) Int.MAX_VALUE else it.count }
     val size = 80f / zoom
     val grid = HashMap<Long, ArrayList<Int>>()
     fun key(x: Float, y: Float) = floor(x / size).toLong() shl 32 or floor(y / size).toLong()
@@ -194,9 +193,11 @@ fun MapView(
     // Nur bei merklich anderer Vergrößerung neu bündeln, nicht bei jedem Bild.
     val step = (ln(camera.zoom) / ln(1.35f)).toInt()
     val detail = places || camera.zoom >= Camera.DETAIL
-    LaunchedEffect(map, visible, step, detail) {
+    // Läuft ein Sender ohne Ort, wird das Schild oder der Kreis seines Landes rot. Ein Punkt sähe nach einem Ort aus.
+    val home = playing?.takeIf { !it.hasPlace }?.cc
+    LaunchedEffect(map, visible, step, detail, home) {
         shown = if (map == null || visible == null) emptyList()
-        else withContext(Dispatchers.Default) { markers(map, visible, 1.35f.pow(step + 0.5f), detail) }
+        else withContext(Dispatchers.Default) { markers(map, visible, 1.35f.pow(step + 0.5f), detail, home) }
     }
     Canvas(modifier.semantics { contentDescription = label }
         .pointerInput(camera) {
@@ -252,20 +253,15 @@ fun MapView(
             drawCircle(Color.White, 11 * density, at)
             drawCircle(c.blue, 8 * density, at)
         }
-        val home: Country? = playing?.let { map?.byCode?.get(it.cc) }
-        val spot = when {
-            playing == null -> null
-            playing.hasPlace -> Offset(Mercator.x(playing.lon!!.toDouble()).toFloat(), Mercator.y(playing.lat!!.toDouble()).toFloat())
-            home != null -> Offset(home.x, home.y)
-            else -> null
-        }?.let { Offset(left + it.x * w, top + it.y * w - if (playing!!.hasPlace || visible == null) 0f else 40 * density) } // über dem Kreis des Landes
+        val spot = playing?.takeIf { it.hasPlace }?.let { map?.place(it) }?.let { Offset(left + it.x * w, top + it.y * w) }
+        val plain = if (c.dark) Color(0xFF4D7E93) else c.bar
         for (m in shown.sortedBy { it.noPlace }) { // Schilder zuletzt, sonst verdecken Kreise den Text
             val at = Offset(left + m.x * w, top + m.y * w)
             val r = m.r * density
             if (at.x < -r || at.x > size.width + r || at.y < -r || at.y > size.height + r) continue
             if (m.noPlace) {
                 // Kein Kreis: Der sähe aus wie ein Haufen, der sich beim Hineinzoomen auflöst.
-                val on = m.cc == selected
+                val on = m.cc == home || m.cc == selected
                 val t = measurer.measure(String.format(locale, noPlaceText, String.format(locale, "%,d", m.count)),
                     TextStyle(if (on) Color.White else c.ink, 13.sp, FontWeight.Bold, fontFamily = Figtree), maxLines = 1)
                 val box = Size(t.size.width + 24 * density, t.size.height + 12 * density)
@@ -273,15 +269,15 @@ fun MapView(
                 val y = if (spot != null && abs(spot.x - at.x) < box.width / 2 + 15 * density && abs(spot.y - at.y) < box.height / 2 + 15 * density)
                     spot.y + box.height / 2 + 19 * density else at.y
                 val corner = Offset(at.x - box.width / 2, y - box.height / 2)
-                drawRoundRect(if (on) c.red else c.card, corner, box, CornerRadius(10 * density))
+                drawRoundRect(if (m.cc == home) c.red else if (on) plain else c.card, corner, box, CornerRadius(10 * density))
                 if (!on) drawRoundRect(c.muted, corner, box, CornerRadius(10 * density), style = Stroke(1.5f * density))
                 drawText(t, topLeft = Offset(at.x - t.size.width / 2, y - t.size.height / 2))
                 continue
             }
             val s = m.single
             val chosen = if (s != null) s.url == (selected as? Station)?.url else m.cc != null && m.cc == selected
-            val fill = when { s == null && chosen -> c.red; else -> if (c.dark) Color(0xFF4D7E93) else c.bar }
-            if (s != null && chosen) { drawCircle(c.ink, r + 7 * density, at); drawCircle(Color.White, r + 4 * density, at) }
+            val fill = if (m.cc != null && m.cc == home) c.red else plain // rot heißt immer: läuft gerade
+            if (chosen) { drawCircle(c.ink, r + 7 * density, at); drawCircle(Color.White, r + 4 * density, at) }
             drawCircle(Color.White, r + 2 * density, at)
             drawCircle(fill, r, at)
             if (s == null) {

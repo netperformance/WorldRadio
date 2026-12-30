@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -221,6 +222,39 @@ class AppTest {
         app.store.hide(three.stations[0]); settle()
         rule.onNodeWithText("2 Sender").assertExists()
         app.radio.pause()
+    }
+
+    /** Aarons Fall: Der laufende Sender hat keinen Ort. Dann ist das Schild rot und nirgends ein roter Punkt. */
+    @Test fun sender_ohne_ort_faerbt_das_schild_statt_eines_punktes() {
+        ready()
+        val all = app.visible.value.byCountry["AO"]!!; val s = all.first { !it.hasPlace }; val m = app.map.value!!.byCode["AO"]!!
+        fun red(name: String): List<Pair<Int, Int>> {
+            shot(name)
+            val i = android.graphics.BitmapFactory.decodeFile(File(System.getProperty("bilder")!!, "$name.png").path)
+            return (0 until i.width step 4).flatMap { x -> (380 until 1000 step 4).map { y -> x to y } }.filter { (x, y) -> i.getPixel(x, y).let { p -> android.graphics.Color.red(p) > 180 && android.graphics.Color.green(p) < 80 } }
+        }
+        app.radio.play(s, all); shot("50")
+        for ((name, zoom) in listOf("50_schild" to 9_000f, "51_landeskreis" to 3_000f)) {
+            nav.camera.x = m.x; nav.camera.y = m.y; nav.camera.zoom = zoom
+            val r = red(name); assertTrue("$name rot", r.isNotEmpty())
+            val high = r.maxOf { it.second } - r.minOf { it.second }
+            assertTrue("$name: nur eine rote Stelle, $high hoch", high < 110)
+        }
+        nav.player = true; shot("52_player_ohne_ort")
+        val near = all.first { it.hasPlace }
+        app.radio.play(near, all); shot("53_player_mit_ort")
+        // Erst läuft ein Sender mit Ort, dann per Pfeil einer ohne: Am alten Ort darf nichts Rotes bleiben.
+        for (player in listOf(false, true)) {
+            nav.player = player; nav.camera.zoom = 9_000f; nav.camera.own = true
+            app.radio.play(near, listOf(near, s)); shot("54_vorher_$player")
+            rule.onAllNodesWithContentDescription("Nächster Sender", substring = true).onLast().performClick()
+            assertEquals(s.url, app.radio.now.value.station!!.url); shot("55_nachher_$player")
+            val i = android.graphics.BitmapFactory.decodeFile(File(System.getProperty("bilder")!!, "55_nachher_$player.png").path)
+            val red = (if (player) 0..600 else 380..1000).filter { y -> (0 until i.width step 2).any { x -> i.getPixel(x, y).let { p -> android.graphics.Color.red(p) > 180 && android.graphics.Color.green(p) < 80 } } }
+            assertTrue("Player $player: Schild rot", red.isNotEmpty())
+            assertTrue("Player $player: nur das Schild rot, $red", red.last() - red.first() < 70)
+        }
+        nav.player = false; app.radio.pause()
     }
 
     /** Kein Kreis darf eine Sackgasse sein: Bei größter Vergrößerung zeigt jeder seine Sender. */
