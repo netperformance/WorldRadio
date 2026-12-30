@@ -38,11 +38,36 @@ class DataTest {
     @Test fun liste_ist_vollstaendig_lesbar() {
         waitFor { app.catalog.value != null }
         val c = app.catalog.value!!
-        assertTrue(c.stations.size > 70_000); assertTrue(c.stations.count { it.hasPlace } > 10_000)
-        assertEquals(c.stations.size, c.byUrl.size)
+        assertTrue(c.stations.size > 60_000); assertTrue(c.stations.count { it.hasPlace } > 10_000)
+        assertEquals("jede Adresse gehört zu genau einem Sender", c.stations.sumOf { it.streams.size }, c.byUrl.size)
+        assertTrue(c.byUrl.size > 70_000); assertTrue(c.stations.count { it.more.isNotEmpty() } > 4_000)
+        // Aarons Fall: Radio Maria stand in Burundi dreimal hintereinander.
+        assertEquals(3, c.stations.single { it.cc == "BI" && "maria" in it.name.lowercase() }.streams.size)
         waitFor { app.map.value != null }
         val missing = c.stations.map { it.cc }.toSet() - app.map.value!!.byCode.keys
         assertEquals(setOf(""), missing) // ohne Land gibt es keinen Kreis, nur die Liste
+    }
+
+    /** Zusammengefasste Sender: Alles Gemerkte zeigt auf den gemeinsamen Eintrag, nichts geht verloren und nichts steht doppelt da. */
+    @Test fun gemerkte_doppelte_sender_werden_ein_eintrag() {
+        waitFor { app.catalog.value != null && app.visible.value.stations.isNotEmpty() }
+        val m = app.catalog.value!!.stations.filter { it.more.size >= 2 }.take(3); val single = app.catalog.value!!.stations.first { it.more.isEmpty() }
+        fun old(s: Station, i: Int) = Station(s.streams[i].url, "alt $i", s.cc)
+        val gone = Station("http://weg.example/x", "nicht mehr in der Liste", "DE")
+        app.store.edit { it.copy(playlists = listOf(Playlist(0, "", listOf(old(m[0], 2), single, old(m[0], 1), gone)), Playlist(1, "P", listOf(old(m[1], 1)))),
+            recent = listOf(old(m[1], 0), old(m[1], 1), old(m[2], 2)), hidden = listOf(old(m[2], 1), old(m[1], 2))) }
+        app.take(app.catalog.value!!); val d = app.store.now
+        assertEquals(listOf(m[0], single, gone), d.playlists[0].stations); assertEquals(listOf(m[1]), d.playlists[1].stations)
+        assertEquals(listOf(m[1], m[2]), d.recent)
+        assertEquals("der Doppelgänger blendet den Sender der Playlist nicht aus", listOf(m[2]), d.hidden)
+        assertEquals(listOf(m[1]), d.shown(d.playlists[1].stations))
+    }
+
+    @Test fun tonqualitaet_waehlt_die_passende_adresse() {
+        val s = Station("http://a", "A", quality = 3, codec = "MP3", bitrate = 320, more = listOf(Stream("http://b", "AAC", 32, 1), Stream("http://c", "FLAC", 900, 4)))
+        assertEquals(s, s.within(setOf(3, 1))); assertEquals(null, s.within(setOf(2)))
+        val low = s.within(setOf(1))!!
+        assertEquals("http://a", low.url); assertEquals(listOf("http://b", "http://a", "http://c"), low.streams.map { it.url }); assertEquals(32, low.bitrate)
     }
 
     @Test fun eigene_daten_ueberleben_den_neustart() {

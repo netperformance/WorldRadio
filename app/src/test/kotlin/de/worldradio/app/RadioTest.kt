@@ -148,6 +148,23 @@ class RadioTest {
         val p = q.take(3); radio.play(p[0], p); waitFor("kleine Liste") { radio.now.value.stuck }; assertFalse(radio.now.value.on)
     }
 
+    /** Ein Sender mit mehreren Adressen: Fällt eine aus, kommt erst die nächste desselben Senders, dann erst der nächste Sender. */
+    @Test fun ersatzadresse_springt_ein_bevor_der_naechste_sender_kommt() {
+        fun with(first: String, vararg more: String) = station(first).copy(more = more.map { Stream(server.url("/$it").toString(), "", 128, 2) })
+        val s = with("kaputt1", "kaputt2", "ersatz"); val q = listOf(s, station("b"))
+        radio.play(s, q); waitFor("Ersatz spielt") { radio.now.value.sounding }
+        assertEquals("derselbe Sender", s, radio.now.value.station); assertEquals("Lied ersatz", radio.now.value.song.ifEmpty { "Lied ersatz" })
+        assertTrue("gilt nicht als ausgefallen", radio.now.value.down.isEmpty()); assertTrue("/ersatz" in asked)
+        // Beim nächsten Mal beginnt es gleich mit der Adresse, die ging.
+        radio.next(); waitFor("b") { radio.now.value.sounding && radio.now.value.station == q[1] }
+        asked.clear(); radio.play(s, q); waitFor("wieder") { radio.now.value.sounding && radio.now.value.station == s }
+        assertFalse("ohne Umweg: $asked", "/kaputt1" in asked)
+        // Geht keine, kommt der nächste Sender der Liste.
+        val dead = with("kaputt3", "kaputt4"); val p = listOf(dead, station("b"))
+        radio.play(dead, p); waitFor("b statt des toten") { radio.now.value.sounding && radio.now.value.station == p[1] }
+        assertTrue("/kaputt4" in asked); assertEquals(setOf(dead.url), radio.now.value.down)
+    }
+
     @Test fun sender_gemeldet_und_wieder_da() {
         val q = listOf(station("a"), station("b"))
         radio.play(q[0], q); waitFor("a") { radio.now.value.sounding }

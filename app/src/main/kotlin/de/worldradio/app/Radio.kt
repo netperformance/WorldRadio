@@ -83,6 +83,7 @@ class Radio(
     private inner class Deck : Player.Listener {
         val level = LevelProcessor()
         var station: Station? = null
+        var stream: Stream? = null
         var broken = false
         var title = "" // letzter Titel, auch wenn noch ein anderer Sender zu hören ist
         val player: ExoPlayer = ExoPlayer.Builder(context, renderers(level), DefaultMediaSourceFactory(source()))
@@ -130,6 +131,8 @@ class Radio(
     private var timer: Job? = null
     private var attempts = 0
     private val failed = HashSet<String>() // seit der letzten Wahl des Nutzers ausgefallen
+    private val dead = HashSet<String>() // Adressen des laufenden Senders, die seit dem Einschalten nicht gingen
+    private val good = HashMap<String, String>() // Sender, die nur über eine Ersatzadresse liefen: damit beginnt es beim nächsten Mal
     private val downSince = HashMap<String, Long>()
     private var way = 1 // zuletzt vor oder zurück, in diese Richtung geht es nach einem Ausfall weiter
     private var asHls = false
@@ -180,7 +183,7 @@ class Radio(
     fun resume() {
         val s = state.value.station ?: return
         if (state.value.on) return
-        failed.clear()
+        failed.clear(); dead.clear()
         state.update { it.copy(on = true, stuck = false) }
         // Radio läuft weiter, während Pause ist. Nach kurzer Zeit deshalb neu verbinden statt Altes zu spielen.
         val stale = SystemClock.elapsedRealtime() - pausedAt > 8_000 || main.player.playbackState != Player.STATE_READY
@@ -213,11 +216,27 @@ class Radio(
     /** Der Nutzer meldet, dass der Sender nicht spielt. Dann geht es mit dem nächsten weiter, wie bei einem Ausfall. */
     fun report() { failed.clear(); way = 1; giveUp(true) }
 
+    /** Neue Senderliste: Der laufende Sender und seine Reihe bekommen die neuen Angaben, der Ton läuft weiter. */
+    fun refresh(by: Map<String, Station>) {
+        fun fresh(s: Station) = by[s.url] ?: s
+        state.update { it.copy(station = it.station?.let(::fresh), queue = it.queue.map(::fresh).distinctBy { s -> s.url }) }
+        for (d in listOfNotNull(main, spare)) d.station = d.station?.let(::fresh)
+    }
+
     // ---- Starten und Vorladen
+
+    /** Die Adressen des Senders in der Reihenfolge, in der sie versucht werden. */
+    private fun streams(s: Station) = s.streams.sortedByDescending { it.url == good[s.url] }
+    private fun open(s: Station) = streams(s).firstOrNull { it.url !in dead }
+    /** Der laufende Sender hat noch eine Adresse, die nicht versucht wurde. */
+    private fun hasOther(): Boolean {
+        val s = state.value.station ?: return false; val now = main.stream?.url ?: return false
+        return dead.size < MAX_STREAMS - 1 && s.streams.any { it.url !in dead && it.url != now }
+    }
 
     private fun start(s: Station, queue: List<Station>) {
         listOf(starting, retry, watchdog, preload, steady).forEach { it?.cancel() }
-        attempts = 0; asHls = false; wasHeard = false
+        attempts = 0; asHls = false; wasHeard = false; dead.clear()
         state.update { it.copy(station = s, on = true, sounding = false, waiting = false, song = "", stuck = false,
             queue = if (queue.any { q -> q.url == s.url }) queue else listOf(s) + queue) }
         val ready = spare?.takeIf { it.station?.url == s.url && !it.broken && it.player.playbackState != Player.STATE_IDLE }
@@ -245,19 +264,21 @@ class Radio(
         deck.broken = false
         deck.title = ""
         deck.level.mode = store.now.even
+        val from = open(s) ?: s.streams.first()
+        deck.stream = from
         val job = scope.launch {
-            val address = if (isPlaylistFile(s.url)) withContext(Dispatchers.IO) { runCatching { readPlaylist(s.url) }.getOrNull() } ?: s.url else s.url
-            if (deck.station?.url != s.url) return@launch
-            deck.player.setMediaItem(item(s, address, deck === main))
+            val address = if (isPlaylistFile(from.url)) withContext(Dispatchers.IO) { runCatching { readPlaylist(from.url) }.getOrNull() } ?: from.url else from.url
+            if (deck.stream !== from) return@launch
+            deck.player.setMediaItem(item(s, address, from.codec == "HLS" || deck === main && asHls))
             deck.player.playWhenReady = play && state.value.on
             deck.player.prepare()
         }
         if (deck === main) { starting?.cancel(); starting = job }
     }
 
-    private fun item(s: Station, address: String, current: Boolean) = MediaItem.Builder()
+    private fun item(s: Station, address: String, hls: Boolean) = MediaItem.Builder()
         .setMediaId(s.url).setUri(address.toUri())
-        .apply { if (s.codec == "HLS" || ".m3u8" in address || (current && asHls)) setMimeType(MimeTypes.APPLICATION_M3U8) }
+        .apply { if (hls || ".m3u8" in address) setMimeType(MimeTypes.APPLICATION_M3U8) }
         .setMediaMetadata(meta(s)).build()
 
     private fun meta(s: Station): MediaMetadata {
@@ -292,13 +313,14 @@ class Radio(
         if (!yes) return
         if (!wasHeard) state.value.station?.let { store.heard(it) } // nur was wirklich zu hören war, steht unter "Zuletzt gehört"
         wasHeard = true
+        main.stream?.let { u -> main.station?.let { s -> if (u.url == s.streams[0].url) good.remove(s.url) else good[s.url] = u.url } }
         state.value.station?.let { s -> if (downSince.remove(s.url) != null) state.update { it.copy(down = it.down - s.url) } }
         steady = scope.launch {
             delay(3_000)
             preloadNext()
             delay(12_000)
             attempts = 0
-            failed.clear()
+            failed.clear(); dead.clear()
         }
     }
 
@@ -318,7 +340,7 @@ class Radio(
     private fun watch(playbackState: Int) {
         watchdog?.cancel()
         if (playbackState == Player.STATE_BUFFERING && state.value.on) {
-            watchdog = scope.launch { delay(if (wasHeard) 25_000 else 15_000); troubled(null) }
+            watchdog = scope.launch { delay(if (wasHeard) 25_000 else if (hasOther()) 8_000 else 15_000); troubled(null) }
         }
     }
 
@@ -330,7 +352,14 @@ class Radio(
         val unreadable = error?.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
             error?.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
         if (unreadable && !asHls && !wasHeard) { asHls = true; reconnect(); return }
-        if (attempts > if (wasHeard) 5 else 1) { giveUp(); return }
+        // Hat der Sender noch andere Adressen, kommen erst die an die Reihe, dann der nächste Sender.
+        val other = hasOther()
+        if (attempts > (if (wasHeard) 5 else 1) / (if (other) 2 else 1)) {
+            if (!other) { giveUp(); return }
+            main.stream?.let { dead += it.url }
+            attempts = 0; asHls = false
+            reconnect(); return
+        }
         retry?.cancel()
         retry = scope.launch { delay(attempts * 1_000L); reconnect() }
     }
@@ -420,6 +449,7 @@ class Radio(
         val TIMES = listOf(15, 30, 45, 60, 90, 120)
         private const val FADE = 60_000L
         private const val MAX_SWITCHES = 10
+        private const val MAX_STREAMS = 4 // so viele Adressen eines Senders werden höchstens versucht
 
         fun isPlaylistFile(url: String): Boolean {
             val path = url.substringBefore('?').lowercase()

@@ -116,10 +116,15 @@ class Store(context: Context, scope: CoroutineScope) {
         }
     }
 
-    /** Gemerkte Sender nach einer neuen Senderliste auf deren Stand bringen. */
+    /**
+     * Gemerkte Sender nach einer neuen Senderliste auf deren Stand bringen. Wurden mehrere Einträge zu einem Sender zusammengefasst,
+     * bleibt er an der ersten Stelle stehen. Steht er in einer Playlist, blendet ihn ein früher ausgeblendeter Doppelgänger nicht aus.
+     */
     fun refresh(by: Map<String, Station>) = edit { d ->
-        fun List<Station>.fresh() = map { by[it.url] ?: it }
-        d.copy(hidden = d.hidden.fresh(), recent = d.recent.fresh(), playlists = d.playlists.map { it.copy(stations = it.stations.fresh()) })
+        fun List<Station>.fresh() = map { by[it.url] ?: it }.distinctBy { it.url }
+        val gone = d.hidden.mapTo(HashSet()) { it.url }
+        val kept = d.playlists.flatMap { it.stations }.filter { it.url !in gone }.fresh().mapTo(HashSet()) { it.url }
+        d.copy(hidden = d.hidden.fresh().filter { it.url !in kept }, recent = d.recent.fresh(), playlists = d.playlists.map { it.copy(stations = it.stations.fresh()) })
     }
 
     // ---- Ausblenden, Verlauf, Lieder

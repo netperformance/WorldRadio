@@ -204,13 +204,10 @@ fun OneListScreen(id: Long, saved: Saved, now: Now) {
         if (id > 0) IconButton(Ic.Trash, stringResource(R.string.delete_playlist), size = 52.dp, bg = C.card) { nav.over(Overlay.DeleteAsk(id, title)) }
     }) {
         val scroll = rememberLazyListState()
-        FollowPlaying(scroll, list, now, 1) // darüber stehen die Knöpfe
+        FollowPlaying(scroll, list, now, if (id == RECENT) 0 else 1) // in Playlisten steht darüber der Knopf
         LazyColumn(Modifier.fillMaxSize(), scroll) {
-            if (list.isNotEmpty()) item {
-                Row(Modifier.padding(20.dp, 20.dp, 20.dp, 14.dp), Arrangement.spacedBy(10.dp)) {
-                    WideButton(stringResource(R.string.play), Modifier.weight(1f), C.red, Color.White) { app.radio.play(list.first(), list) }
-                    WideButton(stringResource(R.string.shuffle), Modifier.weight(1f)) { val m = list.shuffled(); app.radio.play(m.first(), m) }
-                }
+            if (id != RECENT && list.isNotEmpty()) item {
+                WideButton(stringResource(R.string.play), Modifier.padding(20.dp, 20.dp, 20.dp, 14.dp).fillMaxWidth(), C.red, Color.White) { app.radio.play(list.first(), list) }
             }
             items(list, key = { it.url }) { s ->
                 if (id == RECENT) ListRow(s, now, list, true)
@@ -347,7 +344,7 @@ fun ListSettingsScreen(saved: Saved) {
 fun QualityScreen(saved: Saved) {
     val app = LocalApp.current; val nav = LocalNav.current
     val catalog by app.catalog.collectAsState(); val visible by app.visible.collectAsState()
-    val counts = remember(catalog) { IntArray(5).also { a -> catalog?.stations?.forEach { a[it.quality]++ } } }
+    val counts = remember(catalog) { IntArray(5).also { a -> catalog?.stations?.forEach { s -> s.streams.mapTo(HashSet()) { it.quality }.forEach { a[it]++ } } } }
     val subs = listOf(R.string.q0s, R.string.q1s, R.string.q2s, R.string.q3s, R.string.q4s)
     Page(stringResource(R.string.sound_quality), onBack = nav::back) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {

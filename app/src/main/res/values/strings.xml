@@ -26,7 +26,6 @@
     <string name="as_list">As list</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
-    <string name="shuffle">Shuffle</string>
     <string name="quality_is">Quality: %1$s</string>
     <string name="q0">Unknown</string>
     <string name="q1">Basic</string>

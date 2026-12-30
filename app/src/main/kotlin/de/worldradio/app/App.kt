@@ -46,6 +46,7 @@ open class App : Application() {
     fun take(fresh: Catalog) {
         Spots.reset(fresh.stations)
         store.refresh(fresh.byUrl)
+        scope.launch { radio.refresh(fresh.byUrl) }
         catalog.value = fresh
     }
 

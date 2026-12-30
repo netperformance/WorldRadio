@@ -320,6 +320,60 @@ class AppTest {
     }
 
     /**
+     * Aarons Regel: Entweder ein Sender ist "ohne Ort", oder man kommt bis zu seinem eigenen Punkt. Geprüft mit jedem Land und jedem Sender
+     * der echten Liste, bei jeder Vergrößerung. Jeder Verstoß wird gezählt, erlaubt ist keiner.
+     */
+    @Test fun alle_laender_jeder_sender_ist_erreichbar() {
+        ready()
+        val v = app.visible.value; val map = app.map.value!!
+        val bad = java.util.TreeMap<String, ArrayList<String>>()
+        fun wrong(what: String, who: String) { bad.getOrPut(what) { ArrayList() } += who }
+        fun shownAt(step: Int) = markers(map, v, Math.pow(1.35, step + 0.5).toFloat(), true)
+        val first = (kotlin.math.ln(Camera.DETAIL) / kotlin.math.ln(1.35f)).toInt(); val end = (kotlin.math.ln(Camera.MAX) / kotlin.math.ln(1.35f)).toInt()
+        val lost = v.stations.filter { it.cc.isNotEmpty() && it.cc !in map.byCode }
+        for (s in lost) if (!s.hasPlace) wrong("Land fehlt auf der Karte", s.cc)
+        // Von weitem: jedes Land hat einen Kreis mit all seinen Sendern, und spätestens kurz vor den Orten verdeckt ihn kein anderer.
+        val far = markers(map, v, Camera.DETAIL * 0.86f, false).associateBy { it.cc }
+        for ((cc, l) in v.byCountry) if (cc in map.byCode && far[cc]?.count != l.size) wrong("Länderkreis fehlt kurz vor den Orten", cc)
+        for (step in first..end) {
+            val all = shownAt(step); val seen = HashMap<String, Int>()
+            for (m in all) for (s in m.stations) seen.merge(s.url, 1, Int::plus)
+            for (s in v.stations) if (s.hasPlace || s.cc in map.byCode) { val n = seen[s.url] ?: 0
+                if (n > 1) wrong("Sender steckt in zwei Markierungen", s.name)
+                if (n == 0) wrong(if (step == end) "Sender fehlt bei größter Vergrößerung" else if (s.hasPlace) "Sender mit Ort fehlt" else "Schild fehlt bei Stufe $step", s.cc + " " + s.name) }
+            for (m in all) {
+                if (!m.noPlace && m.stations.any { !it.hasPlace }) wrong("Zahlenkreis ohne Orte, lässt sich nie auflösen", m.cc.toString())
+                if (m.noPlace) map.byCode[m.cc]!!.let { c -> if (kotlin.math.hypot(m.x - c.x, m.y - c.y) * Math.pow(1.35, step + 0.5) > 185) wrong("Schild liegt außerhalb des Bildes, wenn das Land in der Mitte ist", m.cc!!) }
+                if (m.noPlace && m.stations.any { it.hasPlace || it.cc != m.cc }) wrong("Falscher Sender im Schild", m.cc.toString())
+            }
+            if (step < end) continue
+            // Größte Vergrößerung, so wie sie auf dem Bildschirm liegt: jede Markierung ist einzeln zu sehen und zu treffen.
+            val grid = HashMap<Pair<Int, Int>, ArrayList<de.worldradio.app.ui.Marker>>(); val u = 200f / Camera.MAX
+            for (m in all) grid.getOrPut((m.x / u).toInt() to (m.y / u).toInt()) { ArrayList() } += m
+            for (m in all) {
+                val who = m.cc.toString() + " " + m.stations[0].name
+                if (!m.noPlace && m.single == null) wrong("Zahlenkreis bei größter Vergrößerung", who)
+                val gx = (m.x / u).toInt(); val gy = (m.y / u).toInt()
+                val near = (-1..1).flatMap { i -> (-1..1).flatMap { j -> grid[gx + i to gy + j].orEmpty() } }
+                if (de.worldradio.app.ui.hit(near, m.x, m.y, Camera.MAX) !== m) wrong("Tipp trifft etwas anderes", who)
+                for (o in near) if (o !== m && !o.noPlace && !m.noPlace && kotlin.math.hypot(o.x - m.x, o.y - m.y) * Camera.MAX < 2 * m.r + 4) wrong("Punkte liegen aufeinander", who)
+                for (o in near) if (o !== m && m.noPlace && kotlin.math.abs(o.x - m.x) * Camera.MAX < 60 && kotlin.math.abs(o.y - m.y) * Camera.MAX < (if (o.noPlace) 30 else 17)) wrong("Schild verdeckt etwas", who)
+                // Der Punkt liegt da, wo der Sender ist. Dicht belegte Städte brauchen etwas Platz.
+                m.single?.let { s -> val off = kotlin.math.hypot(m.x - Mercator.x(s.lon!!.toDouble()), m.y - Mercator.y(s.lat!!.toDouble())) * 40_000 / 1.0; if (off > 60) wrong("Punkt mehr als 60 km vom Ort", who) }
+            }
+        }
+        // Läuft ein Sender, darf nichts verloren gehen, und genau eine Markierung enthält ihn: ein Sender mit und einer ohne Ort je Land.
+        for ((cc, l) in v.byCountry) for (s in listOfNotNull(l.firstOrNull { it.hasPlace }, l.firstOrNull { !it.hasPlace })) if (s.hasPlace || cc in map.byCode)
+            for (zoom in listOf(9_000f, 346_000f)) { val n = markers(map, v, zoom, true, s).filter { m -> m.stations.any { it.url == s.url } }
+                if (n.size != 1) wrong("Laufender Sender nicht genau einmal markiert", "$cc ${s.name} bei $zoom")
+                else if (zoom > 300_000f && n[0].single == null && !n[0].noPlace) wrong("Laufender Sender in einem Zahlenkreis", "$cc ${s.name}") }
+        val result = "Länder ${v.byCountry.keys.count { it.isNotEmpty() }}, Sender ${v.stations.size}, mit Ort ${v.withPlace.size}, ohne Land und Ort ${v.stations.count { it.cc.isEmpty() && !it.hasPlace }}, Stufen ${end - first + 1}\n" +
+            bad.entries.joinToString("\n") { (k, l) -> "$k: ${l.size}, ${l.distinct().size} verschiedene, z. B. ${l.distinct().take(12)}" }
+        File(System.getProperty("bilder")!!, "alle_laender.txt").writeText(result); println(result)
+        assertTrue(result, bad.isEmpty())
+    }
+
+    /**
      * Aarons Fall aus Angola: Sender gewechselt, derselbe Kreis blieb rot. Schaltet per Pfeil durch ganze Länder, im Player und auf der
      * großen Karte, bei jeder Vergrößerung. Nach jedem Wechsel steht der richtige Name an genau einer roten Markierung in der Mitte.
      */
@@ -367,6 +421,33 @@ class AppTest {
         app.radio.pause()
     }
     private var wechsel = 0
+
+    /** Jedes Land der Liste, je bis zu sechs Sender (mit und ohne Ort), auf der Karte und im Player, von selbst und ganz nah. */
+    private fun alleLaender(player: Boolean, zoom: Float?) {
+        ready()
+        val v = app.visible.value; val map = app.map.value!!
+        val all = v.byCountry.keys.filter { it in map.byCode }.sorted(); val faults = ArrayList<String>()
+        for (cc in all) try { durchschalten(cc, player, zoom, 6) } catch (e: AssertionError) { faults += "$cc: ${e.message?.lines()?.first()?.take(160)}"; rule.runOnUiThread { app.radio.pause() } }
+        val result = "${if (player) "Player" else "Karte"} ${zoom ?: "von selbst"}: Länder ${all.size}, Wechsel $wechsel, Fehler ${faults.size}\n" + faults.joinToString("\n")
+        File(System.getProperty("bilder")!!, "alle_${player}_${zoom?.toInt() ?: "selbst"}.txt").writeText(result); println(result)
+        assertTrue(result, faults.isEmpty())
+    }
+    /** Aarons Fall: Burundi, kein Sender hat einen Ort. Mit Plus bis zum Anschlag steht dort ein Schild, kein Zahlenkreis, und ein Tipp öffnet die Liste. */
+    @Test fun burundi_ist_mit_plus_kein_zahlenkreis() {
+        ready()
+        val all = app.visible.value.byCountry["BI"]!!
+        app.radio.play(all.first { "BUDMC" in it.name }, all); shot("70_burundi")
+        repeat(12) { rule.onNodeWithContentDescription("Hineinzoomen").performClick(); rule.mainClock.advanceTimeBy(600) }
+        shot("71_burundi_nah"); assertEquals(Camera.MAX, nav.camera.zoom, 1f); assertTrue(nav.homeTag[0]!!.marker!!.noPlace)
+        rule.onNodeWithContentDescription("Karte").performTouchInput { click(center) }; shot("72_burundi_liste")
+        assertEquals("BI" to all.size, nav.picked?.let { it.cc to it.count })
+        app.radio.pause()
+    }
+
+    @Test fun alle_laender_auf_der_karte() = alleLaender(false, null)
+    @Test fun alle_laender_auf_der_karte_ganz_nah() = alleLaender(false, Camera.MAX)
+    @Test fun alle_laender_im_player() = alleLaender(true, null)
+    @Test fun alle_laender_im_player_ganz_nah() = alleLaender(true, Camera.MAX)
 
     @Test fun angola_im_player_durchschalten() { ready(); for (z in listOf(null, 3_000f, 23_000f, 70_000f, Camera.MAX)) durchschalten("AO", true, z); println("Wechsel: $wechsel") }
     @Test fun angola_auf_der_karte_durchschalten() { ready(); for (z in listOf(null, 3_000f, 23_000f, Camera.MAX)) durchschalten("AO", false, z); println("Wechsel: $wechsel") }

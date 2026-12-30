@@ -5,7 +5,7 @@ Aufruf:   python sender_packen.py [Ordner mit senderliste.json] [Zieldatei]
 Ergebnis: senderliste.tsv.gz (ohne Angabe im selben Ordner)
 
 Erste Zeile: WR1, Stand, Anzahl. Danach ein Sender je Zeile:
-Adresse, Name, Landescode, Region, Breite, Laenge, Genres, Format, Bitrate, Stufe
+Adresse, Name, Landescode, Region, Breite, Laenge, Genres, Format, Bitrate, Stufe, weitere Adressen desselben Senders
 
 Sender, die nur aus webradiodb stammen (GPL 3.0), bleiben draussen.
 Braucht nur Python ab 3.10, keine Zusatzpakete.
@@ -19,6 +19,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from sender_doppelt import zusammenfassen
 from sender_laender import ORTE, glatt
 
 MITTEN = Path(__file__).resolve().with_name("landesmitten.txt")
@@ -134,7 +135,7 @@ def staedte_ergaenzen(zeilen):
 def packen(ordner, ziel):
     with open(ordner / "senderliste.json", encoding="utf-8") as f:
         daten = json.load(f)
-    orte, zeilen, stufen, mit_ort = orte_laden(ordner), [], Counter(), 0
+    orte, sender, zeilen, stufen = orte_laden(ordner), [], [], Counter()
     for s in daten["sender"]:
         if s["quellen"] == ["webradiodb"]:
             continue
@@ -143,8 +144,8 @@ def packen(ordner, ziel):
         stufen[q] += 1
         breite, laenge = ort.get("breite"), ort.get("laenge")
         hat_ort = breite is not None and laenge is not None
-        mit_ort += hat_ort
         genres = [feld(g) for g in s["genres"] if len(g) <= 30][:4]
+        sender.append(s)
         zeilen.append([
             s["url"], feld(s["name"])[:160], s["landescode"], feld(ort.get("region")),
             f"{breite:.3f}" if hat_ort else "", f"{laenge:.3f}" if hat_ort else "",
@@ -152,12 +153,15 @@ def packen(ordner, ziel):
             str(s["bitrate"]) if q or s["codec"] == "FLAC" and s["bitrate"] <= 9999 else "", str(q)])
     ohne = mitten_entfernen(zeilen)
     ergaenzt = staedte_ergaenzen(zeilen)
+    einzeln = len(zeilen)
+    zeilen, gruende = zusammenfassen(sender, zeilen)
     kopf = f"WR1\t{daten['stand']}\t{len(zeilen)}"
     roh = "\n".join([kopf, *("\t".join(z) for z in zeilen)]).encode("utf-8")
     neu = ziel.with_name(ziel.name + ".neu")
     neu.write_bytes(gzip.compress(roh, 9, mtime=0))
     os.replace(neu, ziel)
-    print(f"{ziel.name}: {len(zeilen)} Sender, {mit_ort - ohne + ergaenzt} mit Ort ({ergaenzt} davon nur Stadtmitte, {ohne} Landesmitten entfernt), {ziel.stat().st_size / 1e6:.1f} MB")
+    print(f"{ziel.name}: {len(zeilen)} Sender aus {einzeln} Adressen, {sum(bool(z[4]) for z in zeilen)} mit Ort ({ergaenzt} davon nur Stadtmitte, {ohne} Landesmitten entfernt), {ziel.stat().st_size / 1e6:.1f} MB")
+    print("Zusammengefasst wegen:", ", ".join(f"{g} {n}" for g, n in gruende.most_common()))
     return stufen
 
 

@@ -77,7 +77,7 @@ class Camera(x: Float = 0.53f, y: Float = 0.33f, zoom: Float = 2200f) {
         val at = map.place(s) ?: run { if (!own) fly(scope, 0.53f, 0.38f, 700f); return }
         val near = hypot(at.x - x, at.y - y) * zoom < 150f
         // Wer durch Tippen auf Kreise tief hineingeraten ist, sieht beim nächsten Ort wieder die Umgebung.
-        val z = if (own || near && zoom >= DETAIL) zoom else if (Spots.of(s) != null) zoom.coerceIn(9_000f, 30_000f) else zoom.coerceIn(7_500f, 30_000f)
+        val z = if (own || near && zoom >= DETAIL) zoom else if (Spots.of(s) != null) zoom.coerceIn(9_000f, 30_000f) else zoom.coerceIn(9_000f, 30_000f)
         // Von weitem ist der Kreis des Landes rot, nicht der Ort.
         val to = if (z < DETAIL) map.byCode[s.cc]?.let { Offset(it.x, it.y) } ?: at else at
         fly(scope, to.x, to.y, z)
@@ -104,7 +104,7 @@ class Camera(x: Float = 0.53f, y: Float = 0.33f, zoom: Float = 2200f) {
     companion object {
         const val MIN = 500f
         const val MAX = 400_000f
-        const val DETAIL = 7000f // ab hier einzelne Orte statt Länder
+        const val DETAIL = 8200f // ab hier einzelne Orte statt Länder
     }
 }
 
@@ -127,13 +127,24 @@ class Marker(val x: Float, val y: Float, val stations: List<Station>, val cc: St
         val at = stations.mapNotNull { Spots.of(it) }
         if (at.isEmpty()) return Triple(x, y, zoom)
         val l = at.minOf { it.x }; val r = at.maxOf { it.x }; val t = at.minOf { it.y }; val b = at.maxOf { it.y }
-        return Triple((l + r) / 2, (t + b) / 2, max(zoom * 3, 2 * CELL / max(max(r - l, b - t), 1e-7f)).coerceAtMost(Camera.MAX))
+        val size = max(max(r - l, b - t), 1e-7f)
+        return Triple((l + r) / 2, (t + b) / 2, max(minOf(zoom * 3, 340 / size), max(zoom * 1.5f, 2 * CELL / size)).coerceAtMost(Camera.MAX))
     }
 }
 
 /** Halbe Breite und Höhe eines Schildes in dp. */
 private const val SIGN_W = 66f
 private const val SIGN_H = 18f
+
+/** Welche Markierung ein Tipp an dieser Stelle der Karte trifft. */
+fun hit(shown: List<Marker>, x: Float, y: Float, zoom: Float): Marker? {
+    fun dist(m: Marker): Float {
+        val dx = abs(m.x - x) * zoom; val dy = abs(m.y - y) * zoom
+        // Schilder sind breit und flach, ihre ganze Fläche zählt.
+        return if (m.noPlace) hypot(max(dx - SIGN_W, 0f), max(dy - SIGN_H, 0f)) + m.r else hypot(dx, dy)
+    }
+    return shown.filter { dist(it) < max(it.r + 4, 24f) }.minByOrNull { dist(it) - it.r }
+}
 
 /** Legt fest, was bei dieser Vergrößerung zu sehen ist. Läuft im Hintergrund. Die Markierung mit dem Sender [playing] fällt nie weg. */
 fun markers(map: WorldMap, visible: Visible, zoom: Float, places: Boolean, playing: Station? = null): List<Marker> {
@@ -157,8 +168,9 @@ fun markers(map: WorldMap, visible: Visible, zoom: Float, places: Boolean, playi
     for ((cc, l) in visible.byCountry) {
         val c = map.byCode[cc] ?: continue
         val rest = l.filter { Spots.of(it) == null }
-        // Hat kein Sender des Landes einen Ort, ist es ein normaler Länderkreis.
-        if (rest.isNotEmpty()) (if (rest.size < l.size) signs else out) += Marker(c.x, c.y, rest, cc, rest.size < l.size)
+        // Hat kein Sender des Landes einen Ort, ist es nur von weitem ein Länderkreis. Sonst sähe er aus, als ließe er sich noch teilen.
+        val sign = rest.size < l.size || zoom >= Camera.DETAIL * 0.9f
+        if (rest.isNotEmpty()) (if (sign) signs else out) += Marker(c.x, c.y, rest, cc, sign)
     }
     if (zoom >= Camera.MAX * 0.8f) return out + placeSigns(out, signs, zoom, playing) // hier weichen die Schilder den Punkten aus
     val placed = placeSigns(emptyList(), signs, zoom, playing)
@@ -178,9 +190,12 @@ private fun placeSigns(circles: List<Marker>, signs: List<Marker>, zoom: Float, 
     }
     fun hot(m: Marker) = playing != null && m.cc == playing.cc && Spots.of(playing) == null
     for (m in signs.sortedByDescending { if (hot(it)) Int.MAX_VALUE else it.count }) {
-        val at = (0..if (zoom < 20_000f) 2 else 5).firstNotNullOfOrNull { ring ->
-            (0 until if (ring == 0) 1 else 12).map { val a = (it * 30 + 90) * PI / 180; Offset(m.x + (cos(a) * ring * 34 / zoom).toFloat(), m.y + (sin(a) * ring * 34 / zoom).toFloat()) }.firstOrNull { free(it.x, it.y) }
-        } ?: if (hot(m)) Offset(m.x, m.y) else continue
+        // Erst grob, dann genauer suchen. Das Schild des laufenden Senders rückt eher zur Seite,
+        // im Player ist die Karte niedrig.
+        fun search(fine: Int, flat: Float = 1f) = (0..5 * fine).firstNotNullOfOrNull { ring ->
+            (0 until if (ring == 0) 1 else 12 * fine).map { val a = (it * 30f / fine + 90) * PI / 180; val d = ring * 34f / fine / zoom; Offset(m.x + (cos(a) * d).toFloat(), m.y + (sin(a) * d).toFloat() * flat) }.firstOrNull { free(it.x, it.y) }
+        }
+        val at = (if (hot(m)) search(4, 0.45f) else search(1)) ?: search(4) ?: if (hot(m)) Offset(m.x, m.y) else continue
         out += Marker(at.x, at.y, m.stations, m.cc, true)
     }
     return out
@@ -188,7 +203,7 @@ private fun placeSigns(circles: List<Marker>, signs: List<Marker>, zoom: Float, 
 
 /**
  * Schiebt überlappende Kreise auseinander. Wo kaum Platz ist, geht bei Orten der kleinere Kreis im größeren auf ([merge]),
- * damit kein Sender verschwindet. Den Schildern [signs] weichen die Kreise aus. Bei Ländern bleiben kleine weg, bis man näher heranzoomt.
+ * damit kein Sender verschwindet. Den Schildern [signs] weichen die Kreise aus. Bei Ländern bleiben kleine von weitem weg.
  */
 private fun spread(all: List<Marker>, zoom: Float, merge: Boolean, signs: List<Marker> = emptyList(), first: (Marker) -> Boolean): List<Marker> {
     val sorted = all.sortedByDescending { if (first(it)) Int.MAX_VALUE else it.count }
@@ -201,7 +216,7 @@ private fun spread(all: List<Marker>, zoom: Float, merge: Boolean, signs: List<M
         var over = -1
         for (i in -1..1) for (j in -1..1) grid[key(m.x + i * size, m.y + j * size)]?.forEach { k ->
             val o = keep[k]
-            if ((!merge || o.cc == null && m.cc == null) && hypot(o.x - m.x, o.y - m.y) * zoom < (o.r + m.r) * 0.8f) over = k
+            if ((if (merge) o.cc == null && m.cc == null else zoom < 4500f) && hypot(o.x - m.x, o.y - m.y) * zoom < (o.r + m.r) * 0.8f) over = k
         }
         if (over < 0) { grid.getOrPut(key(m.x, m.y)) { ArrayList() } += keep.size; keep += m }
         else if (merge) more.getOrPut(over) { ArrayList() } += m.stations
@@ -301,11 +316,8 @@ fun MapView(
             var opened = 0L
             detectTapGestures { at ->
                 val w = camera.zoom * density
-                fun dist(m: Marker) = Offset(size.width / 2 + (m.x - camera.x) * w - at.x, size.height * focusY + (m.y - camera.y) * w - at.y).let {
-                    // Schilder sind breit und flach, ihre ganze Fläche zählt.
-                    if (m.noPlace) hypot(max(abs(it.x) / density - SIGN_W, 0f), max(abs(it.y) / density - SIGN_H, 0f)) + m.r else it.getDistance() / density }
                 tag[0]?.let { g -> if (g.away && g.box.contains(at) && map != null && playing != null) { camera.focus(scope, map, playing); return@detectTapGestures } }
-                val hit = shown.filter { dist(it) < max(it.r + 4, 24f) }.minByOrNull { dist(it) - it.r }
+                val hit = hit(shown, camera.x + (at.x - size.width / 2) / w, camera.y + (at.y - size.height * focusY) / w, camera.zoom)
                 val time = SystemClock.uptimeMillis()
                 // Der Kreis kann nach dem ersten Tipp weggerückt sein. Der zweite soll die Liste nicht gleich wieder schließen.
                 if (hit == null && time - opened < 350) return@detectTapGestures
@@ -415,7 +427,7 @@ fun FollowMap(s: Station?, camera: Camera, focusY: Float, modifier: Modifier = M
             m == null -> Unit
             one != null -> nav.over(Overlay.Info(one, visible.around(one)))
             m.stuck -> nav.openFromPlayer(if (m.noPlace) Screen.Group(nameOf(m.cc!!, locale) ?: m.cc, m.stations) else Screen.Land(m.cc!!))
-            m.cc != null -> camera.fly(scope, m.x, m.y, 7_500f)
+            m.cc != null -> camera.fly(scope, m.x, m.y, 9_000f)
             else -> m.split(camera.zoom).let { (x, y, z) -> camera.fly(scope, x, y, z) }
         }
     }

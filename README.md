@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Listen to the world – on a map.</b><br>
-  75,000 tested radio stations · playlists · saved songs · sleep timer
+  66,000 tested radio stations · playlists · saved songs · sleep timer
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208%2B-143142">
-  <img alt="Stations" src="https://img.shields.io/badge/stations-75%2C000%2B-c83820">
+  <img alt="Stations" src="https://img.shields.io/badge/stations-66%2C000%2B-c83820">
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-4c7a8c">
 </p>
 
@@ -140,6 +140,9 @@ python sender_pruefen.py     # test the streams and write the lists
 The result `senderliste.tsv.gz` is the list the app uses (`app/src/main/assets/senderliste.bin`).
 Every changed country is listed in `daten/laender_geaendert.csv`. Your own corrections go into
 `land_korrekturen.csv` (search text;country code) and always win.
+
+`sender_doppelt.py` merges entries that are the same station. The other addresses step in when one fails.
+Single cases go into `gleiche_sender.csv` (address;address;ja or nein, meaning yes or no).
 
 ## Project structure
 ```

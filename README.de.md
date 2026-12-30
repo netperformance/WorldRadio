@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Hör die Welt – auf einer Karte.</b><br>
-  75.000 geprüfte Radiosender · Playlisten · gemerkte Lieder · Einschlaftimer
+  66.000 geprüfte Radiosender · Playlisten · gemerkte Lieder · Einschlaftimer
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 
 <p align="center">
   <img alt="Plattform" src="https://img.shields.io/badge/Plattform-Android%208%2B-143142">
-  <img alt="Sender" src="https://img.shields.io/badge/Sender-75.000%2B-c83820">
+  <img alt="Sender" src="https://img.shields.io/badge/Sender-66.000%2B-c83820">
   <img alt="Lizenz" src="https://img.shields.io/badge/Lizenz-Apache--2.0-4c7a8c">
 </p>
 
@@ -140,6 +140,9 @@ python sender_pruefen.py     # Streams testen und die Listen schreiben
 Das Ergebnis `senderliste.tsv.gz` ist die Liste der App (`app/src/main/assets/senderliste.bin`).
 Jedes geänderte Land steht in `daten/laender_geaendert.csv`. Eigene Korrekturen kommen in
 `land_korrekturen.csv` (Suchtext;Landescode) und haben immer Vorrang.
+
+`sender_doppelt.py` fasst Einträge zusammen, die derselbe Sender sind. Die übrigen Adressen springen ein, wenn eine ausfällt.
+Einzelne Fälle stehen in `gleiche_sender.csv` (Adresse;Adresse;ja oder nein).
 
 ## Aufbau des Projekts
 ```

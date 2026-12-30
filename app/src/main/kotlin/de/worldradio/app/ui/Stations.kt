@@ -228,7 +228,7 @@ fun HomeScreen(saved: Saved, now: Now) {
                     val (x, y, z) = if (m.stuck) Triple(m.x, m.y, nav.camera.zoom) else m.split(nav.camera.zoom)
                     nav.camera.fly(scope, x, y + height * 0.14f / z, z)
                 }
-                m.cc != null -> { nav.picked = m; if (nav.camera.zoom < Camera.DETAIL) nav.camera.fly(scope, m.x, m.y, 7_500f) }
+                m.cc != null -> { nav.picked = m; if (nav.camera.zoom < Camera.DETAIL) nav.camera.fly(scope, m.x, m.y, 9_000f) }
                 else -> m.split(nav.camera.zoom).let { (x, y, z) -> nav.camera.fly(scope, x, y, z) }
             }
         }

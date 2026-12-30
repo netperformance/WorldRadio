@@ -17,6 +17,10 @@ import kotlin.math.sqrt
 import kotlin.math.ln
 import kotlin.math.tan
 
+/** Eine Adresse, unter der ein Sender zu hören ist. */
+@Serializable
+data class Stream(val url: String, val codec: String = "", val bitrate: Int = 0, val quality: Int = 0)
+
 /** Ein Sender. Die Adresse ist zugleich die Kennung, auch über Aktualisierungen hinweg. */
 @Serializable
 data class Station(
@@ -30,12 +34,31 @@ data class Station(
     val codec: String = "",
     val bitrate: Int = 0,
     val quality: Int = 0,
+    /** Weitere Adressen desselben Senders, die beste zuerst. Sie springen ein, wenn die erste ausfällt. */
+    val more: List<Stream> = emptyList(),
+    /** Die erste Adresse zum Abspielen, wenn es nicht [url] ist. */
+    val address: String = "",
 ) {
+    val streams get() = listOf(Stream(address.ifEmpty { url }, codec, bitrate, quality)) + more
+
+    /** Stellt eine Adresse in einer dieser Tonqualitäten nach vorn. Null: Es gibt keine. */
+    fun within(qualities: Set<Int>): Station? {
+        if (quality in qualities) return this
+        val first = more.firstOrNull { it.quality in qualities } ?: return null
+        return copy(address = first.url, codec = first.codec, bitrate = first.bitrate, quality = first.quality, more = streams - first)
+    }
+
     val hasPlace get() = lat != null && lon != null
 }
 
 class Catalog(val date: String, val stations: List<Station>) {
-    val byUrl: Map<String, Station> by lazy { stations.associateBy { it.url } }
+    /** Auch die weiteren Adressen führen zum Sender. So finden gemerkte Sender ihn, wenn Einträge zusammengefasst wurden. */
+    val byUrl: Map<String, Station> by lazy {
+        val all = HashMap<String, Station>(stations.size * 2)
+        for (s in stations) for (o in s.more) all[o.url] = s
+        for (s in stations) all[s.url] = s
+        all
+    }
 
     companion object {
         const val FILE = "senderliste.tsv.gz"
@@ -59,6 +82,9 @@ class Catalog(val date: String, val stations: List<Station>) {
                     genres = genreSets.getOrPut(f[6]) { if (f[6].isEmpty()) emptyList() else f[6].split('|') },
                     codec = shared.getOrPut(f[7]) { f[7] }, bitrate = f[8].toIntOrNull() ?: 0,
                     quality = f[9].toIntOrNull() ?: 0,
+                    more = if (f.size < 11 || f[10].isEmpty()) emptyList() else f[10].split('\u001e').mapNotNull { o ->
+                        o.split('\u001f').takeIf { it.size >= 4 }?.let { Stream(it[0], shared.getOrPut(it[1]) { it[1] }, it[2].toIntOrNull() ?: 0, it[3].toIntOrNull() ?: 0) }
+                    },
                 )
             }
             if (list.isEmpty()) throw IOException("Leere Liste")
@@ -86,7 +112,7 @@ class Visible(val stations: List<Station>) {
     companion object {
         val EMPTY = Visible(emptyList())
         fun of(catalog: Catalog, qualities: Set<Int>, hidden: Set<String>) =
-            Visible(catalog.stations.filter { it.quality in qualities && it.url !in hidden })
+            Visible(catalog.stations.mapNotNull { s -> if (s.url in hidden) null else s.within(qualities) })
     }
 }
 
