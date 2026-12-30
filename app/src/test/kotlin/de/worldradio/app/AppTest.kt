@@ -18,6 +18,7 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.moveBy
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import de.worldradio.app.ui.Nav
 import de.worldradio.app.ui.Overlay
@@ -99,6 +100,9 @@ class AppTest {
         rule.onNode(hasSetTextAction()).performTextInput("bra")
         shot("07_suche")
         rule.onNodeWithText("Brasilien").assertExists()
+        // Aarons Fall: App auf Deutsch, Land auf Englisch gesucht
+        rule.onNode(hasSetTextAction()).performTextReplacement("cuba"); shot("08_suche_cuba")
+        rule.onNodeWithText("Kuba").performClick(); assertEquals(Screen.Land("CU"), nav.stack.last())
     }
 
     @Test fun player_und_blaetter() {

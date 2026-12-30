@@ -49,6 +49,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import de.worldradio.app.CountrySearch
 import de.worldradio.app.Mercator
 import de.worldradio.app.Now
 import de.worldradio.app.R
@@ -302,12 +303,15 @@ private fun CountryList(visible: Visible, now: Now) {
         val order = Collator.getInstance(l)
         visible.byCountry.map { (cc, s) -> Land(cc, nameOf(cc, l) ?: none, s.size) }.sortedWith { a, b -> order.compare(a.name, b.name) }
     }
+    // Namen in anderen Sprachen: Wer "Cuba" schreibt, findet auch Kuba.
+    val names by produceState(emptyMap<String, Set<String>>(), lands) { value = withContext(Dispatchers.Default) { lands.associate { it.cc to CountrySearch.names(it.cc) } } }
     val q = nav.search.trim()
     val hits = if (q.isEmpty()) emptyList() else search(visible.stations, q, 200)
-    val shown = remember(lands, q, nav.byCount) {
-        val f = lands.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
-        val (known, unknown) = f.partition { it.cc.isNotEmpty() }
-        (if (nav.byCount) known.sortedByDescending { it.count } else known) + unknown
+    val shown = remember(lands, names, q, nav.byCount) {
+        val (known, unknown) = lands.partition { it.cc.isNotEmpty() }
+        val all = (if (nav.byCount) known.sortedByDescending { it.count } else known) + unknown
+        if (q.isEmpty()) all
+        else all.mapNotNull { land -> CountrySearch.rank(q, land.name, names[land.cc].orEmpty())?.let { land to it } }.sortedBy { it.second }.map { it.first }
     }
     fun letter(n: String) = java.text.Normalizer.normalize(n.take(1), java.text.Normalizer.Form.NFD).take(1).uppercase()
     Column(Modifier.padding(top = 14.dp).fillMaxSize().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card)) {
