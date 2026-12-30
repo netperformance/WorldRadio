@@ -31,9 +31,9 @@ Get the latest APK from the [Releases](https://github.com/netperformance/WorldRa
 and see [Installation](#installation).
 
 <p align="center">
+  <img src="docs/screens/en/2_laender.png" width="230" alt="Countries">
   <img src="docs/screens/en/1_karte.png" width="230" alt="World map">
   <img src="docs/screens/en/4_player.png" width="230" alt="Player">
-  <img src="docs/screens/en/6_playlisten.png" width="230" alt="Playlists">
 </p>
 
 ## Contents
@@ -64,9 +64,9 @@ and see [Installation](#installation).
 
 <table>
   <tr>
+    <td align="center"><img src="docs/screens/en/2_laender.png" width="220" alt="Countries"><br><b>Countries</b><br>A to Z or most stations</td>
     <td align="center"><img src="docs/screens/en/1_karte.png" width="220" alt="World map"><br><b>World map</b><br>Stations per country</td>
     <td align="center"><img src="docs/screens/en/3_karte_nah.png" width="220" alt="Zoomed in"><br><b>Zoomed in</b><br>Down to single stations</td>
-    <td align="center"><img src="docs/screens/en/2_laender.png" width="220" alt="Countries"><br><b>Countries</b><br>A to Z or most stations</td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screens/en/4_player.png" width="220" alt="Player"><br><b>Player</b><br>Map follows the station</td>

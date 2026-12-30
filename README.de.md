@@ -31,9 +31,9 @@ Die neueste APK liegt unter [Releases](https://github.com/netperformance/WorldRa
 siehe [Installation](#installation).
 
 <p align="center">
+  <img src="docs/screens/de/2_laender.png" width="230" alt="Länder">
   <img src="docs/screens/de/1_karte.png" width="230" alt="Weltkarte">
   <img src="docs/screens/de/4_player.png" width="230" alt="Player">
-  <img src="docs/screens/de/6_playlisten.png" width="230" alt="Playlisten">
 </p>
 
 ## Inhalt
@@ -64,9 +64,9 @@ siehe [Installation](#installation).
 
 <table>
   <tr>
+    <td align="center"><img src="docs/screens/de/2_laender.png" width="220" alt="Länder"><br><b>Länder</b><br>A bis Z oder nach Anzahl</td>
     <td align="center"><img src="docs/screens/de/1_karte.png" width="220" alt="Weltkarte"><br><b>Weltkarte</b><br>Sender je Land</td>
     <td align="center"><img src="docs/screens/de/3_karte_nah.png" width="220" alt="Hineingezoomt"><br><b>Hineingezoomt</b><br>Bis zum einzelnen Sender</td>
-    <td align="center"><img src="docs/screens/de/2_laender.png" width="220" alt="Länder"><br><b>Länder</b><br>A bis Z oder nach Anzahl</td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screens/de/4_player.png" width="220" alt="Player"><br><b>Player</b><br>Die Karte folgt dem Sender</td>
