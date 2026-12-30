@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Listen to the world – on a map.</b><br>
-  66,000 tested radio stations · playlists · saved songs · sleep timer
+  66,000 radio stations · playlists · saved songs · sleep timer
 </p>
 
 <p align="center">

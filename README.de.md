@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Hör die Welt – auf einer Karte.</b><br>
-  66.000 geprüfte Radiosender · Playlisten · gemerkte Lieder · Einschlaftimer
+  66.000 Radiosender · Playlisten · gemerkte Lieder · Einschlaftimer
 </p>
 
 <p align="center">
