@@ -84,6 +84,8 @@
     <string name="hidden_none">Du hast keinen Sender ausgeblendet.</string>
     <string name="favorites">Favoriten</string>
     <string name="playlist_empty">Noch keine Sender</string>
+    <string name="listed">In Playlist</string>
+    <string name="listed_label">Schon in einer Playlist, ändern</string>
     <string name="add_station">Sender hinzufügen</string>
     <string name="delete_playlist">Playlist löschen</string>
     <string name="delete_q">%1$s löschen?</string>

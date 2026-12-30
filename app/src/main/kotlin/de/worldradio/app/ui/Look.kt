@@ -103,7 +103,7 @@ enum class Ic(val d: String, val filled: Boolean = false) {
     Close("M6 6l12 12M18 6L6 18"), Warn("M12 4L3 20h18zM12 10v4M12 17v.5"), Clock("M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2"),
     Hide("M3 3l18 18M10.6 5.2A10 10 0 0 1 12 5c5 0 8.5 4 10 7a16 16 0 0 1-3 3.9M6.5 6.6C4.3 8 2.8 10.2 2 12c1.5 3 5 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"),
     Add("M4 6h12M4 11h12M4 16h7M18 13v8M14 17h8"),
-    Settings("M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"), Check("M5 12l5 5 9-10"), Mark("M7 4h10v16l-5-4-5 4z"),
+    Settings("M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"), Check("M5 12l5 5 9-10"), Mark("M7 4h10v16l-5-4-5 4z"), Marked("M7 4h10v16l-5-4-5 4z", true),
     Music("M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"),
     Map("M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"), Trash("M5 7h14M10 4h4M7 7l1 13h8l1-13"),
     Play("M8 5l11 7-11 7z", true), Pause("M7 5h4v14H7zM13 5h4v14h-4z", true);
@@ -115,7 +115,7 @@ enum class Ic(val d: String, val filled: Boolean = false) {
 fun Icon(ic: Ic, size: Dp = 24.dp, color: Color = C.ink, modifier: Modifier = Modifier) = Canvas(modifier.size(size)) {
     scale(this.size.width / 24f, androidx.compose.ui.geometry.Offset.Zero) {
         if (ic.filled) drawPath(ic.path, color)
-        else drawPath(ic.path, color, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        if (!ic.filled || ic == Ic.Marked) drawPath(ic.path, color, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 

@@ -600,6 +600,40 @@ class AppTest {
         app.radio.setTimer(0); app.radio.pause()
     }
 
+    /** Aarons Wunsch: Steht ein Sender in einer Playlist, zeigt jede Ansicht statt des Plus ein rotes Lesezeichen, sofort nach jeder Änderung. */
+    private fun lesezeichen(art: String, look: Int) {
+        val v = run { waitFor { app.visible.value.stations.isNotEmpty() }; app.visible.value }
+        val ao = v.byCountry["AO"]!!; val s = ao.first { it.name.startsWith("FM Afro") }; val mark = "Schon in einer Playlist, ändern"; val plus = "In Playlist aufnehmen"
+        ready(list = true) { it.copy(look = look, recent = (ao.take(5) + s).distinct(), playlists = listOf(Playlist(0, ""), Playlist(1, "Afrika"))) }
+        fun row(on: Boolean, what: String) {
+            rule.waitForIdle(); assertEquals(what, if (on) 1 else 0, rule.onAllNodesWithContentDescription("${s.name}, $mark").fetchSemanticsNodes().size)
+            assertEquals(what, if (on) 0 else 1, rule.onAllNodesWithContentDescription("${s.name}, $plus").fetchSemanticsNodes().size)
+        }
+        fun everywhere(on: Boolean, step: String) {
+            nav.asList = true; nav.tab(Screen.Home); nav.open(Screen.Land("AO")); app.radio.play(s, ao); app.radio.pause(); shot("96_${art}_land_$step"); row(on, "Land $step"); nav.back()
+            nav.search = s.name; shot("96_${art}_suche_$step"); row(on, "Suche $step"); nav.search = ""
+            nav.open(Screen.OneList(de.worldradio.app.ui.RECENT)); shot("96_${art}_zuletzt_$step"); row(on, "Zuletzt $step"); nav.back()
+            nav.over(Overlay.Info(s, ao)); shot("96_${art}_info_$step"); rule.onAllNodesWithContentDescription(if (on) mark else plus).onLast().assertExists(); nav.closeOver()
+            nav.asList = false; nav.picked = de.worldradio.app.ui.Marker(0.55f, 0.53f, listOf(s, ao[0]), "AO", true); shot("96_${art}_karte_$step"); row(on, "Karte $step"); nav.picked = null; nav.asList = true
+            nav.player = true; shot("96_${art}_player_$step"); rule.onNodeWithText(if (on) "In Playlist" else "Hinzufügen").assertExists(); nav.player = false; rule.waitForIdle()
+        }
+        everywhere(false, "0ohne")
+        // Über die Auswahl selbst aufnehmen, in eine eigene Playlist, nicht nur in die Favoriten.
+        nav.open(Screen.Land("AO")); rule.waitForIdle()
+        rule.onNodeWithContentDescription("${s.name}, $plus").performClick(); rule.waitForIdle(); tap("Afrika"); tap("Fertig"); row(true, "gleich nach dem Aufnehmen")
+        everywhere(true, "1drin")
+        // In zweien und aus einer entfernt: Das Zeichen bleibt, bis er in keiner mehr steht.
+        app.store.toggle(0, s); app.store.toggle(1, s); nav.open(Screen.Land("AO")); row(true, "noch in den Favoriten")
+        rule.onNodeWithContentDescription("${s.name}, $mark").performClick(); rule.waitForIdle(); tap("Favoriten"); tap("Fertig"); row(false, "gleich nach dem Entfernen")
+        // Vor dem Zusammenfassen unter einer anderen Adresse gemerkt.
+        val two = ao.firstOrNull { it.more.isNotEmpty() } ?: v.stations.first { it.more.isNotEmpty() && it.cc.isNotEmpty() }
+        app.store.toggle(0, Station(two.more[0].url, "alt", two.cc)); app.take(app.catalog.value!!)
+        nav.tab(Screen.Home); nav.search = two.name; shot("96_${art}_ersatz")
+        assertTrue(rule.onAllNodesWithContentDescription("${two.name}, $mark").fetchSemanticsNodes().isNotEmpty()); nav.search = ""
+    }
+    @Test fun lesezeichen_zeigt_sender_in_playlisten_hell() = lesezeichen("hell", 0)
+    @Test fun lesezeichen_zeigt_sender_in_playlisten_dunkel() = lesezeichen("dunkel", 1)
+
     // Jeder Bildschirm in mehreren Aufmachungen, zum Ansehen.
     @Test fun rundgang_dunkel() = rundgang("dunkel", 1f) { it.copy(look = 1) }
     @Test @Config(qualifiers = "en-rUS-w360dp-h640dp-xhdpi") fun rundgang_klein_englisch_gross() = rundgang("klein", 1.3f) { it.copy(language = "en") }

@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -122,6 +123,8 @@ class Nav {
 }
 
 val LocalApp = staticCompositionLocalOf<App> { error("App fehlt") }
+/** Adressen aller Sender, die in mindestens einer Playlist stehen. */
+val LocalListed = compositionLocalOf<Set<String>> { emptySet() }
 val LocalNav = staticCompositionLocalOf<Nav> { error("Nav fehlt") }
 
 private val keptNav = Nav()
@@ -144,7 +147,8 @@ fun Root(app: App, nav: Nav = keptNav) {
             onDispose { }
         }
     }
-    CompositionLocalProvider(LocalApp provides app, LocalNav provides nav, LocalColors provides if (dark) Dark else Light,
+    val listed = remember(saved.playlists) { saved.playlists.flatMapTo(HashSet<String>()) { p -> p.stations.map { it.url } } }
+    CompositionLocalProvider(LocalApp provides app, LocalListed provides listed, LocalNav provides nav, LocalColors provides if (dark) Dark else Light,
         LocalContext provides context, LocalConfiguration provides config, LocalResources provides context.resources) {
         BackHandler(nav.canGoBack) { nav.back() }
         Box(Modifier.fillMaxSize().background(C.sea)) {

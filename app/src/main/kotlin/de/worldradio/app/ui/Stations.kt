@@ -110,13 +110,20 @@ fun StationRow(s: Station, now: Now, sub: String, onPlay: () -> Unit, onOpen: ()
     }
 }
 
+/** Öffnet die Auswahl der Playlisten. Ein rotes Lesezeichen zeigt, dass der Sender schon in einer steht. */
+@Composable
+fun ListButton(s: Station, add: Ic, prefix: String, size: Dp, bg: Color = Color.Transparent) {
+    val nav = LocalNav.current; val on = s.url in LocalListed.current
+    IconButton(if (on) Ic.Marked else add, prefix + stringResource(if (on) R.string.listed_label else R.string.add_title), size = size, bg = bg, fg = if (on) C.redText else C.ink) { nav.over(Overlay.AddTo(s)) }
+}
+
 @Composable
 fun ListRow(s: Station, now: Now, queue: List<Station>, withCountry: Boolean = false) {
     val nav = LocalNav.current; val radio = LocalApp.current.radio
     val sub = listOfNotNull(if (withCountry) countryName(s.cc) else null, genre(s), stringResource(QUALITY[s.quality])).joinToString(" · ")
     StationRow(s, now, sub, { radio.play(s, queue) }, { nav.over(Overlay.Info(s, queue)) }) {
         IconButton(Ic.Hide, s.name + ", " + stringResource(R.string.hide), size = 44.dp, icon = 22.dp, fg = C.muted) { nav.over(Overlay.HideAsk(s)) }
-        IconButton(Ic.Plus, s.name + ", " + stringResource(R.string.add_title), size = 44.dp) { nav.over(Overlay.AddTo(s)) }
+        ListButton(s, Ic.Plus, s.name + ", ", 44.dp)
     }
 }
 
@@ -348,7 +355,7 @@ fun StationInfo(s: Station, queue: List<Station>, now: Now, onClose: () -> Unit)
             if (active) radio.toggle() else radio.play(s, queue)
         }
         IconButton(Ic.Hide, stringResource(R.string.hide), size = 52.dp, bg = C.soft) { nav.over(Overlay.HideAsk(s)) }
-        IconButton(Ic.Add, stringResource(R.string.add_title), size = 52.dp, bg = C.soft) { nav.over(Overlay.AddTo(s)) }
+        ListButton(s, Ic.Add, "", 52.dp, C.soft)
     }
 }
 

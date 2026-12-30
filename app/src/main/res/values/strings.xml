@@ -84,6 +84,8 @@
     <string name="hidden_none">You have not hidden any station.</string>
     <string name="favorites">Favourites</string>
     <string name="playlist_empty">No stations yet</string>
+    <string name="listed">In playlist</string>
+    <string name="listed_label">Already in a playlist, change</string>
     <string name="add_station">Add stations</string>
     <string name="delete_playlist">Delete playlist</string>
     <string name="delete_q">Delete %1$s?</string>

@@ -148,7 +148,8 @@ fun PlayerScreen(saved: Saved, now: Now) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     val timer = now.timerEnd > 0
                     Tool(Ic.Mark, stringResource(R.string.nav_playlists)) { nav.tab(Screen.Lists) }
-                    Tool(Ic.Add, stringResource(R.string.add)) { nav.over(Overlay.AddTo(s)) }
+                    val on = s.url in LocalListed.current
+                    Tool(if (on) Ic.Marked else Ic.Add, stringResource(if (on) R.string.listed else R.string.add), if (on) C.redText else C.ink) { nav.over(Overlay.AddTo(s)) }
                     Tool(Ic.Clock, if (timer) stringResource(R.string.timer_left, now.minutesLeft) else stringResource(R.string.timer_off), if (timer) C.ink else C.off) { nav.over(Overlay.Timer) }
                     Tool(Ic.Shuffle, stringResource(R.string.random)) { nav.player = false; if (nav.stack.last() != Screen.Trip) nav.open(Screen.Trip) }
                 }
