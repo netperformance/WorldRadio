@@ -37,7 +37,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.ceil
 
-data class Failure(val station: Station, val similar: List<Station>)
+/** Ein ausgefallener Sender und was es stattdessen gibt. [queue] ist die Liste, aus der [options] stammt, null: nur ähnliche Sender. */
+data class Failure(val station: Station, val options: List<Station>, val queue: List<Station>?)
 
 data class Now(
     val station: Station? = null,
@@ -52,6 +53,12 @@ data class Now(
     val failure: Failure? = null,
     val hidden: Set<String> = emptySet(),
 ) {
+    /** Alle Sender der Reihe nach dem laufenden, am Ende geht es vorne weiter. */
+    fun following(): List<Station> {
+        val i = queue.indexOfFirst { it.url == station?.url }
+        return (queue.drop(i + 1) + queue.take(maxOf(i, 0))).filter { it.url !in hidden }
+    }
+
     /** Der nächste oder vorherige Sender. Ausgeblendete werden übersprungen, bleiben aber in der Reihe, falls sie zurückgeholt werden. */
     fun neighbour(step: Int): Station? {
         val open = queue.filter { it.url !in hidden || it.url == station?.url }
@@ -121,7 +128,7 @@ class Radio(
     private var steady: Job? = null
     private var timer: Job? = null
     private var attempts = 0
-    private var autoSwitches = 0
+    private val failed = HashSet<String>() // seit der letzten Wahl des Nutzers ausgefallen
     private var asHls = false
     private var wasHeard = false
     private var pausedAt = 0L
@@ -151,7 +158,7 @@ class Radio(
     // ---- Bedienung
 
     fun play(station: Station, queue: List<Station>) {
-        autoSwitches = 0
+        failed.clear()
         start(station, queue)
     }
 
@@ -192,7 +199,7 @@ class Radio(
     }
 
     fun retryFailed() { state.value.failure?.let { play(it.station, state.value.queue) } }
-    fun report() { state.value.station?.let { s -> state.update { it.copy(failure = Failure(s, similar(s, visible.value, 6))) } } }
+    fun report() { state.value.station?.let { s -> state.update { it.copy(failure = failure(s, s)) } } }
     fun dismissFailure() = state.update { it.copy(failure = null) }
 
     // ---- Starten und Vorladen
@@ -276,7 +283,7 @@ class Radio(
             preloadNext()
             delay(12_000)
             attempts = 0
-            autoSwitches = 0
+            failed.clear()
         }
     }
 
@@ -319,18 +326,29 @@ class Radio(
 
     private fun giveUp() {
         val s = state.value.station ?: return
-        val options = similar(s, visible.value, 6)
-        val queue = state.value.queue
-        if (store.now.goOn && autoSwitches < 3 && options.isNotEmpty()) {
-            autoSwitches++
-            val first = state.value.failure?.station ?: s
-            start(options.first(), if (queue.size > 1) queue else options)
-            state.update { it.copy(failure = Failure(first, options)) }
+        failed += s.url
+        val f = failure(state.value.failure?.station ?: s, s)
+        if (store.now.goOn && failed.size <= MAX_SWITCHES && f.queue != null) {
+            start(f.options.first(), f.queue)
         } else {
             pause()
             main.player.stop()
-            state.update { it.copy(failure = Failure(s, options)) }
         }
+        state.update { it.copy(failure = f) }
+    }
+
+    /**
+     * Nach [last] geht es mit der Liste weiter, aus der er gewählt wurde. Ist dort nichts mehr übrig, mit seinem Land.
+     * Ähnliche Sender aus aller Welt werden nur angeboten und nie von selbst gestartet.
+     */
+    private fun failure(shown: Station, last: Station): Failure {
+        val n = state.value
+        val country = if (last.cc.isEmpty()) emptyList() else visible.value.byCountry[last.cc].orEmpty()
+        for (queue in listOf(n.queue, country)) {
+            val next = n.copy(station = last, queue = queue).following().filter { it.url !in failed && it.url != last.url }.take(20)
+            if (next.isNotEmpty()) return Failure(shown, next, queue)
+        }
+        return Failure(shown, similar(last, visible.value, 6), null)
     }
 
     // ---- Einschlaftimer
@@ -383,6 +401,7 @@ class Radio(
     companion object {
         val TIMES = listOf(15, 30, 45, 60, 90, 120)
         private const val FADE = 60_000L
+        private const val MAX_SWITCHES = 10
 
         fun isPlaylistFile(url: String): Boolean {
             val path = url.substringBefore('?').lowercase()

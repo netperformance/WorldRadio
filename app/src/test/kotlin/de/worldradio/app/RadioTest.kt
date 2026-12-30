@@ -117,7 +117,7 @@ class RadioTest {
         waitFor("Lied b") { radio.now.value.song == "Lied b" }
     }
 
-    @Test fun ausfall_bietet_aehnliche_an_oder_spielt_weiter() {
+    @Test fun ausfall_meldet_sich_oder_spielt_aus_dem_land_weiter() {
         app.store.edit { it.copy(goOn = false) }
         val bad = station("kaputt")
         radio.play(bad, listOf(bad))
@@ -128,6 +128,31 @@ class RadioTest {
         radio.retryFailed()
         waitFor("anderer Sender") { radio.now.value.failure != null }
         assertEquals(bad, radio.now.value.failure!!.station); assertTrue(radio.now.value.station != bad)
+        assertEquals("ohne Liste geht es im selben Land weiter", "DE", radio.now.value.station!!.cc)
+    }
+
+    /** Aarons Fall: Ein kubanischer Sender fällt aus. Dann kommt der nächste aus der Liste, nicht einer aus Australien. */
+    @Test fun nach_einem_ausfall_spielt_der_naechste_der_liste() {
+        val q = listOf(station("a"), station("kaputt1"), station("kaputt2"), station("b"), station("c"))
+        radio.play(q[1], q)
+        waitFor("b spielt") { radio.now.value.sounding && radio.now.value.station == q[3] }
+        val now = radio.now.value
+        assertEquals(q[1], now.failure!!.station); assertEquals("Reihenfolge der Liste", listOf(q[3], q[4], q[0]), now.failure.options)
+        assertEquals("Die Liste bleibt", q, now.queue); assertEquals(q[4], now.neighbour(1))
+        assertFalse("a war nicht dran", "/a" in asked)
+    }
+
+    @Test fun am_ende_der_liste_geht_es_vorne_weiter() {
+        val q = listOf(station("a"), station("b"), station("kaputt"))
+        radio.play(q[2], q)
+        waitFor("a spielt") { radio.now.value.sounding && radio.now.value.station == q[0] }
+    }
+
+    @Test fun ohne_liste_und_ohne_land_startet_nichts_fremdes() {
+        val bad = Station(server.url("/kaputt").toString(), "Sender", "", genres = listOf("pop"), quality = 2)
+        radio.play(bad, listOf(bad))
+        waitFor("Ausfall") { radio.now.value.failure != null }
+        assertFalse(radio.now.value.on); assertEquals(null, radio.now.value.failure!!.queue); assertTrue(radio.now.value.failure!!.options.isNotEmpty())
     }
 
     @Test fun einschlaftimer_blendet_aus_und_stoppt() {

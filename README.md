@@ -54,7 +54,7 @@ and see [Installation](#installation).
 - **Saved songs** – keep the title that is playing and look it up on Spotify or YouTube later.
 - **Even volume** – loud stations and loud ads are turned down. Optionally everything plays equally loud.
 - **Fast skipping** – the next station is loaded in advance.
-- **Keeps playing** – if a station fails, a similar one takes over.
+- **Keeps playing** – if a station fails, the next one in the list takes over.
 - **Random trip** – travel from country to country, worldwide, through Europe or with dance music only.
 - **Sleep timer** – fades out softly.
 - **Hide stations** you never want to see again, and choose the minimum sound quality.

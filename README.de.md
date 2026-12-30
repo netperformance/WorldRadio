@@ -54,7 +54,7 @@ siehe [Installation](#installation).
 - **Gemerkte Lieder** – den laufenden Titel merken und später bei Spotify oder YouTube suchen.
 - **Lautstärke angleichen** – laute Sender und laute Werbung werden leiser. Auf Wunsch ist alles gleich laut.
 - **Schnell durchzappen** – der nächste Sender wird vorgeladen.
-- **Spielt weiter** – fällt ein Sender aus, übernimmt ein ähnlicher.
+- **Spielt weiter** – fällt ein Sender aus, übernimmt der nächste aus der Liste.
 - **Zufallsreise** – von Land zu Land, durch die ganze Welt, durch Europa oder nur mit Tanzmusik.
 - **Einschlaftimer** – blendet langsam aus.
 - **Sender ausblenden**, die du nie wieder sehen willst, und die Tonqualität auswählen.

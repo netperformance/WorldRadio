@@ -98,7 +98,8 @@
     <string name="fail_text">In deinen Playlisten bleibt er erhalten. Versuch es später noch einmal.</string>
     <string name="retry">Nochmal versuchen</string>
     <string name="similar">Ähnliche Sender</string>
-    <string name="fail_switched">%1$s ist ausgefallen, ein ähnlicher Sender spielt</string>
+    <string name="fail_switched">Stattdessen läuft jetzt: %1$s</string>
+    <string name="up_next">Als Nächstes in der Liste</string>
     <string name="language">Sprache</string>
     <string name="like_phone">Wie das Handy</string>
     <string name="even">Lautstärke angleichen</string>
@@ -114,7 +115,7 @@
     <string name="preload_m">Auch im Mobilfunk vorladen</string>
     <string name="preload_ms">Verbraucht mehr Daten</string>
     <string name="go_on">Bei Ausfall weiterspielen</string>
-    <string name="go_on_s">Startet einen ähnlichen Sender</string>
+    <string name="go_on_s">Startet den nächsten Sender der Liste</string>
     <string name="look">Aussehen</string>
     <string name="light">Hell</string>
     <string name="dark">Dunkel</string>

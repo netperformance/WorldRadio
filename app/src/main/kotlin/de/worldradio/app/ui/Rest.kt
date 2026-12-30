@@ -150,7 +150,7 @@ private fun androidx.compose.foundation.layout.RowScope.Tool(ic: Ic, text: Strin
 @Composable
 fun FailureScreen(f: Failure, now: Now) {
     val app = LocalApp.current; val nav = LocalNav.current; val s = f.station
-    val playsOther = now.on && now.station?.url != s.url
+    val playsOther = now.on && now.station != null && now.station.url != s.url
     Page(s.name, listOfNotNull(countryName(s.cc), genre(s)).joinToString(" · "), { app.radio.dismissFailure(); nav.failure = false }) {
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
             item {
@@ -159,13 +159,13 @@ fun FailureScreen(f: Failure, now: Now) {
                         Icon(Ic.Warn, 28.dp, C.redText)
                         Column { T(stringResource(R.string.fail_title), 20, bold = true)
                             T(stringResource(R.string.fail_text), 16, Modifier.padding(top = 4.dp))
-                            if (playsOther) T(stringResource(R.string.fail_switched, s.name), 16, Modifier.padding(top = 8.dp)) }
+                            if (playsOther) T(stringResource(R.string.fail_switched, now.station.name), 16, Modifier.padding(top = 8.dp)) }
                     }
                     WideButton(stringResource(R.string.retry), Modifier.fillMaxWidth().padding(top = 16.dp), bg = C.card) { app.radio.retryFailed() }
                 }
-                if (f.similar.isNotEmpty()) T(stringResource(R.string.similar), 17, Modifier.padding(20.dp, 4.dp, 20.dp, 8.dp), bold = true)
+                if (f.options.isNotEmpty()) T(stringResource(if (f.queue != null) R.string.up_next else R.string.similar), 17, Modifier.padding(20.dp, 4.dp, 20.dp, 8.dp), bold = true)
             }
-            items(f.similar, key = { it.url }) { ListRow(it, now, f.similar, withCountry = true) }
+            items(f.options, key = { it.url }) { ListRow(it, now, f.queue ?: f.options, withCountry = true) }
         }
     }
 }

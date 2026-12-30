@@ -98,7 +98,8 @@
     <string name="fail_text">It stays in your playlists. Try again later.</string>
     <string name="retry">Try again</string>
     <string name="similar">Similar stations</string>
-    <string name="fail_switched">%1$s failed, a similar station is playing</string>
+    <string name="fail_switched">Now playing instead: %1$s</string>
+    <string name="up_next">Next in the list</string>
     <string name="language">Language</string>
     <string name="like_phone">Same as phone</string>
     <string name="even">Even out volume</string>
@@ -114,7 +115,7 @@
     <string name="preload_m">Preload on mobile data too</string>
     <string name="preload_ms">Uses more data</string>
     <string name="go_on">Keep playing if a station fails</string>
-    <string name="go_on_s">Starts a similar station</string>
+    <string name="go_on_s">Starts the next station in the list</string>
     <string name="look">Appearance</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
