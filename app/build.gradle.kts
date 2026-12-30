@@ -8,7 +8,7 @@ plugins {
 }
 
 // Jede ausgelieferte APK bekommt eine neue Version: 0.1.0, dann 0.1.1, 0.1.2 und so weiter.
-val version = "0.1.5"
+val version = "0.1.6"
 
 // Der Signaturschluessel liegt nie im Repository, sondern in ../keystore/keystore.properties
 // (storeFile, storePassword, keyAlias, keyPassword). Ohne ihn entsteht eine unsignierte Release-APK.
