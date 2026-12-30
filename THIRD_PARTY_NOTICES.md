@@ -12,7 +12,7 @@ WorldRadio — Copyright 2026 Aaron Kreis (aaron.de).
 | Guava, JSpecify | shipped | Google; The JSpecify Authors | Apache-2.0 | https://github.com/google/guava |
 | Figtree font | shipped (`res/font/figtree.ttf`) | The Figtree Project Authors | SIL Open Font License 1.1 (see `licenses/FIGTREE_OFL.txt`) | https://github.com/erikdkennedy/figtree |
 | Natural Earth country borders | shipped (`karte_*.bin`) | Natural Earth contributors | Public domain | https://www.naturalearthdata.com |
-| GeoNames place names | in the repository only (`orte.tsv.gz`, reduced extract) | GeoNames | CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) | https://www.geonames.org |
+| GeoNames place names and coordinates | shipped (`senderliste.bin`, city of stations; reduced and assigned to stations), also `orte.tsv.gz` and `orte_genres.csv` in the repository | GeoNames | CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) | https://www.geonames.org |
 | Wikidata | in the repository only (`webbelege.json.gz`, country of stations) | Wikidata contributors | CC0 1.0 | https://www.wikidata.org |
 | Radio Browser station data | shipped (`senderliste.bin`) | Radio Browser community | Open data | https://www.radio-browser.info |
 | IPRD station data | shipped (`senderliste.bin`) | IPRD Contributors | MIT (see `licenses/IPRD_MIT.txt`) | https://github.com/iprd-org/iprd |

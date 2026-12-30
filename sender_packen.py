@@ -10,6 +10,7 @@ Adresse, Name, Landescode, Region, Breite, Laenge, Genres, Format, Bitrate, Stuf
 Sender, die nur aus webradiodb stammen (GPL 3.0), bleiben draussen.
 Braucht nur Python ab 3.10, keine Zusatzpakete.
 """
+import csv
 import gzip
 import json
 import math
@@ -22,6 +23,7 @@ from urllib.parse import urlsplit
 from sender_doppelt import zusammenfassen
 from sender_laender import ORTE, glatt
 
+ORTE_GENRES = Path(__file__).resolve().with_name("orte_genres.csv")
 MITTEN = Path(__file__).resolve().with_name("landesmitten.txt")
 EINFACH, GUT, SEHR_GUT, VERLUSTFREI, UNBEKANNT = 1, 2, 3, 4, 0
 
@@ -132,6 +134,30 @@ def staedte_ergaenzen(zeilen):
     return neu
 
 
+def luecken_fuellen(zeilen):
+    """Traegt Ort und Genres aus orte_genres.csv ein, aber nur, wo bisher nichts steht und das Land passt.
+
+    Die Orte stammen aus dem Namen oder der eigenen Webseite des Senders, die Koordinaten aus GeoNames.
+    Die Stadt steht auch als Region da, wenn sonst keine bekannt ist."""
+    if not ORTE_GENRES.exists():
+        return 0, 0
+    with open(ORTE_GENRES, encoding="utf-8-sig", newline="") as f:
+        neu = {z["Adresse"]: z for z in csv.DictReader(f, delimiter=";")}
+    orte = genres = 0
+    for z in zeilen:
+        adressen = [z[0], *(w.split("\x1f")[0] for w in z[10].split("\x1e") if w)] if len(z) > 10 else [z[0]]
+        funde = [neu[a] for a in adressen if a in neu and neu[a]["Landescode"] == z[2]]
+        ort = next((n for n in funde if n["Breite"]), None)
+        if ort and not z[4]:
+            z[3], z[4], z[5] = z[3] or feld(ort["Ort"]), ort["Breite"], ort["Laenge"]
+            orte += 1
+        genre = next((n["Genres"] for n in funde if n["Genres"]), "")
+        if genre and not z[6]:
+            z[6] = genre
+            genres += 1
+    return orte, genres
+
+
 def packen(ordner, ziel):
     with open(ordner / "senderliste.json", encoding="utf-8") as f:
         daten = json.load(f)
@@ -155,12 +181,14 @@ def packen(ordner, ziel):
     ergaenzt = staedte_ergaenzen(zeilen)
     einzeln = len(zeilen)
     zeilen, gruende = zusammenfassen(sender, zeilen)
+    neue_orte, neue_genres = luecken_fuellen(zeilen)
     kopf = f"WR1\t{daten['stand']}\t{len(zeilen)}"
     roh = "\n".join([kopf, *("\t".join(z) for z in zeilen)]).encode("utf-8")
     neu = ziel.with_name(ziel.name + ".neu")
     neu.write_bytes(gzip.compress(roh, 9, mtime=0))
     os.replace(neu, ziel)
     print(f"{ziel.name}: {len(zeilen)} Sender aus {einzeln} Adressen, {sum(bool(z[4]) for z in zeilen)} mit Ort ({ergaenzt} davon nur Stadtmitte, {ohne} Landesmitten entfernt), {ziel.stat().st_size / 1e6:.1f} MB")
+    print(f"Aus {ORTE_GENRES.name}: {neue_orte} Orte und {neue_genres} Genres ergaenzt")
     print("Zusammengefasst wegen:", ", ".join(f"{g} {n}" for g, n in gruende.most_common()))
     return stufen
 
