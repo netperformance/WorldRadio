@@ -43,6 +43,7 @@ and see [Installation](#installation).
 - [Where the stations come from](#where-the-stations-come-from)
 - [Requirements](#requirements)
 - [Installation](#installation)
+- [Importing your own lists](#importing-your-own-lists)
 - [Building from source](#building-from-source)
 - [Building the station list](#building-the-station-list)
 - [Project structure](#project-structure)
@@ -51,6 +52,7 @@ and see [Installation](#installation).
 ## Features
 - **World map and country list** – zoom in from countries to single stations. A tap only shows details; playing needs the play button.
 - **Playlists** – favourites plus as many lists of your own as you like.
+- **Import your own station lists** – M3U or WorldRadio format, see [Importing your own lists](#importing-your-own-lists).
 - **Saved songs** – keep the title that is playing and look it up on Spotify or YouTube later.
 - **Even volume** – loud stations and loud ads are turned down. Optionally everything plays equally loud.
 - **Fast skipping** – the next station is loaded in advance.
@@ -85,6 +87,7 @@ and see [Installation](#installation).
 ## Privacy
 - **No account, no analytics, no ads from the app.** Stations may broadcast their own ads.
 - **Playlists, songs and settings stay on the phone.**
+- **Imported lists stay on the phone** and are left out of the phone's cloud backup.
 - **Connections:** the app connects directly to the station you play and to the preloaded next one, so they see your IP address, as with any web radio.
   The station list is updated from this repository's releases.
 - **Location** is optional and only used to centre the map when you tap the target button.
@@ -111,6 +114,24 @@ that cannot be placed go to “No country given”. This is very reliable, but n
 3. Start WorldRadio and pick a country, or let the random trip surprise you.
 
 New versions can be installed over the old one; playlists and settings are kept.
+
+## Importing your own lists
+Have a station list of your own? Copy the file to your phone, then in WorldRadio:
+
+1. Open **Settings › Your own lists**.
+2. Tap **Import list** and pick the file.
+
+The stations then behave like all the others: country list, map, search, playlists, player and random trip.
+
+- **Formats:** M3U lists and WorldRadio lists (`.tsv.gz`, see [Building the station list](#building-the-station-list)).
+- **No duplicates:** stations with an address the app already knows are skipped.
+- **Updating:** a list with the same file name replaces the previous one.
+- **Removing:** tap the bin next to the list. Stations in your playlists stay there.
+- **No country given?** Such stations appear under “No country given” and in the search, but not on the map or in the random trip. In M3U files the
+  country is read from `tvg-country="DE"` or from a `group-title` that is a country name; any other `group-title` counts as the genre.
+- **Limit:** 500,000 imported stations in total.
+
+Imported stations are not tested. Whether they play depends on your list.
 
 ## Building from source
 JDK 17 or newer and the Android SDK are required. Open the folder `app` in Android Studio, or:
@@ -150,10 +171,12 @@ app/src/main/kotlin/de/worldradio/app/
   Radio.kt, RadioService.kt   playback, preloading, failures, lock screen
   Leveler.kt                  even volume
   Catalog.kt, Update.kt       station list and its updates
+  Import.kt                   your own station lists
   Store.kt                    playlists, songs, settings
   ui/                         Jetpack Compose screens and the map
 sender_*.py                   collect, place, test and pack the stations
 orte.tsv.gz                   place names (GeoNames)
+orte_genres.csv               cities and genres that the sources do not give
 landesmitten.txt              centre points of countries, never shown as a place
 webbelege.json.gz             country evidence from station websites, Wikidata, laut.fm and zeno.fm
 docs/                         icon and screenshots

@@ -164,5 +164,20 @@
     <string name="public_domain">Gemeinfrei</string>
     <string name="open_data">Offene Daten</string>
     <plurals name="n_stations"><item quantity="one">%1$s Sender</item><item quantity="other">%1$s Sender</item></plurals>
+    <string name="own_lists">Eigene Listen</string>
+    <string name="own_none">Noch keine importiert</string>
+    <string name="own_text">Importiere eine Datei mit Sendern von deinem Handy. Die Sender verhalten sich danach wie alle anderen. Die Liste bleibt auf diesem Handy.</string>
+    <string name="own_import">Liste importieren</string>
+    <string name="own_busy">Wird importiert …</string>
+    <string name="own_known">Schon vorhanden: %1$s.</string>
+    <string name="own_skipped">Unbrauchbare Zeilen: %1$s.</string>
+    <string name="own_replaced">Die vorige Fassung ist ersetzt.</string>
+    <string name="own_empty">In dieser Datei stehen keine Sender.</string>
+    <string name="own_unreadable">Die Datei ist nicht lesbar.</string>
+    <string name="own_too_big">Die Liste ist zu groß. Zusammen gehen höchstens %1$s Sender.</string>
+    <string name="own_formats">Möglich sind WorldRadio-Listen (.tsv.gz) und M3U-Listen. Eine Liste mit demselben Namen ersetzt die vorige.</string>
+    <string name="own_drop_q">%1$s entfernen?</string>
+    <string name="own_drop_text">Die Sender dieser Liste verschwinden aus Listen, Karte und Suche. In deinen Playlisten bleiben sie stehen.</string>
+    <plurals name="own_added"><item quantity="one">%1$s Sender ist dazugekommen.</item><item quantity="other">%1$s Sender sind dazugekommen.</item></plurals>
     <plurals name="n_songs"><item quantity="one">%1$s Lied</item><item quantity="other">%1$s Lieder</item></plurals>
 </resources>

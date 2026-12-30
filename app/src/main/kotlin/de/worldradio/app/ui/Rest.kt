@@ -60,7 +60,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import de.worldradio.app.BuildConfig
+import de.worldradio.app.ImportResult
 import de.worldradio.app.Now
+import de.worldradio.app.OwnLists
 import de.worldradio.app.R
 import de.worldradio.app.Radio
 import de.worldradio.app.Saved
@@ -84,7 +86,7 @@ fun StartScreen() {
             Spacer(Modifier.height(8.dp))
             WideButton(stringResource(R.string.start_random), Modifier.fillMaxWidth()) {
                 go(); nav.open(Screen.Trip)
-                visible.stations.filter { it.cc.isNotEmpty() }.groupBy { it.cc }.values.shuffled().take(12).map { it.random() }
+                visible.byCountry.filterKeys { it.isNotEmpty() }.values.shuffled().take(12).map { it.random() }
                     .let { r -> if (r.isNotEmpty()) app.radio.play(r.first(), r) }
             }
         }
@@ -296,6 +298,8 @@ fun SettingsScreen(saved: Saved) {
                 else saved.qualities.sortedDescending().map { stringResource(QUALITY[it]) }.joinToString(", ")) { nav.open(Screen.Quality) }
             Link(stringResource(R.string.hidden), nStations(saved.hidden.size)) { nav.open(Screen.Hidden) }
             Link(stringResource(R.string.auto_update), stringResource(when (saved.updateEvery) { 1 -> R.string.daily; 7 -> R.string.weekly; else -> R.string.manual })) { nav.open(Screen.ListSettings) }
+            val own by app.own.collectAsState()
+            Link(stringResource(R.string.own_lists), if (own.isEmpty()) stringResource(R.string.own_none) else nStations(own.sumOf { it.added })) { nav.open(Screen.Own) }
             Heading(stringResource(R.string.about))
             Link(stringResource(R.string.licenses), stringResource(R.string.license_sub)) { nav.open(Screen.Licenses) }
             T(stringResource(R.string.version, BuildConfig.VERSION_NAME), 15, Modifier.padding(top = 8.dp), color = C.muted)
@@ -313,7 +317,7 @@ private fun Link(title: String, sub: String, onClick: () -> Unit) =
 @Composable
 fun ListSettingsScreen(saved: Saved) {
     val app = LocalApp.current; val nav = LocalNav.current; val store = app.store
-    val catalog by app.catalog.collectAsState()
+    val catalog by app.base.collectAsState() // nur diese Liste wird aktualisiert, die eigenen nicht
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<UpdateResult?>(null) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> store.edit { it.copy(tellOutage = ok) } }
@@ -345,7 +349,7 @@ fun ListSettingsScreen(saved: Saved) {
 fun QualityScreen(saved: Saved) {
     val app = LocalApp.current; val nav = LocalNav.current
     val catalog by app.catalog.collectAsState(); val visible by app.visible.collectAsState()
-    val counts = remember(catalog) { IntArray(5).also { a -> catalog?.stations?.forEach { s -> s.streams.mapTo(HashSet()) { it.quality }.forEach { a[it]++ } } } }
+    val counts = catalog?.qualities ?: IntArray(5)
     val subs = listOf(R.string.q0s, R.string.q1s, R.string.q2s, R.string.q3s, R.string.q4s)
     Page(stringResource(R.string.sound_quality), onBack = nav::back) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
@@ -384,6 +388,43 @@ fun HiddenScreen(saved: Saved) {
     }
 }
 
+/** Eigene Senderlisten vom Handy importieren und wieder entfernen. */
+@Composable
+fun OwnScreen() {
+    val app = LocalApp.current; val nav = LocalNav.current
+    val lists by app.own.collectAsState(); val busy by app.importing.collectAsState(); val result by app.imported.collectAsState()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) app.import(uri) }
+    Page(stringResource(R.string.own_lists), onBack = nav::back) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+            T(stringResource(R.string.own_text), 16, color = C.muted)
+            WideButton(stringResource(if (busy) R.string.own_busy else R.string.own_import), Modifier.fillMaxWidth().padding(top = 16.dp), if (busy) C.soft else C.red, if (busy) C.ink else Color.White) {
+                if (!busy) try { pick.launch(arrayOf("*/*")) } catch (e: ActivityNotFoundException) { }
+            }
+            result?.let { r ->
+                T(when (r) {
+                    is ImportResult.Done -> listOfNotNull(
+                        pluralStringResource(R.plurals.own_added, r.added, num(r.added)),
+                        if (r.known > 0) stringResource(R.string.own_known, num(r.known)) else null,
+                        if (r.skipped > 0) stringResource(R.string.own_skipped, num(r.skipped)) else null,
+                        if (r.replaced) stringResource(R.string.own_replaced) else null).joinToString(" ")
+                    ImportResult.Empty -> stringResource(R.string.own_empty)
+                    ImportResult.Unreadable -> stringResource(R.string.own_unreadable)
+                    ImportResult.TooBig -> stringResource(R.string.own_too_big, num(OwnLists.MAX))
+                }, 16, Modifier.padding(top = 14.dp), bold = true)
+            }
+            Spacer(Modifier.height(14.dp))
+            lists.forEach { l ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { T(l.name, 18, bold = true, lines = 2); T(if (l.broken) stringResource(R.string.own_unreadable) else nStations(l.added), 15, color = C.muted) }
+                    IconButton(Ic.Trash, l.name + ", " + stringResource(R.string.remove), icon = 22.dp) { if (!busy) nav.over(Overlay.DropAsk(l)) }
+                }
+                Line()
+            }
+            T(stringResource(R.string.own_formats), 15, Modifier.padding(top = 14.dp), color = C.muted)
+        }
+    }
+}
+
 /** Muss zu THIRD_PARTY_NOTICES.md passen. */
 private class Part(val name: String, val author: String, val license: String?, val url: String, val licenseId: Int = 0)
 
@@ -394,6 +435,7 @@ private val PARTS = listOf(
     Part("Guava, JSpecify", "Google, The JSpecify Authors", "Apache-2.0", "https://github.com/google/guava"),
     Part("Figtree", "The Figtree Project Authors", "SIL OFL 1.1", "https://github.com/erikdkennedy/figtree"),
     Part("Natural Earth", "Natural Earth contributors", null, "https://www.naturalearthdata.com", R.string.public_domain),
+    Part("GeoNames", "GeoNames", "CC BY 4.0", "https://www.geonames.org"),
     Part("Radio Browser", "Radio Browser community", null, "https://www.radio-browser.info", R.string.open_data),
     Part("IPRD", "IPRD Contributors", "MIT", "https://github.com/iprd-org/iprd"),
     Part("recommended-radio-streams", "deroverda", "CC0 1.0", "https://github.com/deroverda/recommended-radio-streams"),
@@ -443,6 +485,9 @@ fun Overlays(o: Overlay, saved: Saved, now: Now) {
         }
         is Overlay.DeleteAsk -> Question(stringResource(R.string.delete_q, o.name), stringResource(R.string.delete_text), stringResource(R.string.delete), nav::closeOver) {
             nav.closeOver(); nav.tab(Screen.Lists); nav.chip = 0; store.deletePlaylist(o.id)
+        }
+        is Overlay.DropAsk -> Question(stringResource(R.string.own_drop_q, o.list.name), stringResource(R.string.own_drop_text), stringResource(R.string.remove), nav::closeOver) {
+            nav.closeOver(); nav.picked = null; app.drop(o.list)
         }
         is Overlay.AddTo -> Sheet(nav::closeOver) {
             T(stringResource(R.string.add_title), 27, bold = true); T(o.s.name, 16, Modifier.padding(bottom = 10.dp), color = C.muted, lines = 1)

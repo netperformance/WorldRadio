@@ -41,7 +41,7 @@ class RadioTest {
     }
 
     /** Eine Minute Ton (WAV) mit eingestreuten Titelangaben, wie Icecast sie schickt. */
-    private fun stream(title: String): Buffer {
+    private fun stream(title: String, later: String = title): Buffer {
         val pcm = 16000 * 60
         val wav = ByteBuffer.allocate(44 + pcm).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray()); putInt(36 + pcm); put("WAVEfmt ".toByteArray()); putInt(16); putShort(1); putShort(1)
@@ -50,7 +50,7 @@ class RadioTest {
         val out = Buffer(); var i = 0
         while (i < wav.size) {
             val n = minOf(8000, wav.size - i); out.write(wav, i, n); i += n
-            if (n == 8000) { val t = "StreamTitle='$title';".toByteArray().let { it.copyOf((it.size + 15) / 16 * 16) }; out.writeByte(t.size / 16); out.write(t) }
+            if (n == 8000) { val t = "StreamTitle='${if (i < 80_000) title else later}';".toByteArray().let { it.copyOf((it.size + 15) / 16 * 16) }; out.writeByte(t.size / 16); out.write(t) }
         }
         return out
     }
@@ -62,6 +62,9 @@ class RadioTest {
                 return when {
                     p.startsWith("/kaputt") -> MockResponse().setResponseCode(500)
                     p == "/liste.pls" -> MockResponse().setBody("[playlist]\nFile1=${server.url("/c")}\n")
+                    p == "/eigen" -> MockResponse().setHeader("Content-Type", "audio/wav").setHeader("icy-metaint", "8000").setHeader("icy-name", "Nile Hits")
+                        .setBody(stream("Amr Diab - Tamally Maak", "Nile Hits"))
+                    p == "/onair" -> MockResponse().setHeader("Content-Type", "audio/wav").setHeader("icy-metaint", "8000").setBody(stream("ON AIR - Arab Mix FM"))
                     else -> MockResponse().setHeader("Content-Type", "audio/wav").setHeader("icy-metaint", "8000").setBody(stream("Lied ${p.drop(1)}"))
                 }
             }
@@ -115,6 +118,25 @@ class RadioTest {
         repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(10) }
         radio.next()
         waitFor("Lied b") { radio.now.value.song == "Lied b" }
+    }
+
+    /** Aarons Fall: "ON AIR - Arab Mix FM" ist kein Lied, weder im Player noch auf dem Sperrbildschirm, auch nicht nach dem Vorladen. */
+    @Test fun sendername_im_titelfeld_ist_kein_lied() {
+        val q = listOf(station("a"), station("onair"))
+        radio.play(q[0], q); waitFor("a") { radio.now.value.song == "Lied a" }
+        waitFor("vorgeladen") { "/onair" in asked }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(10) }
+        radio.next(); waitFor("onair") { radio.now.value.sounding && radio.now.value.station == q[1] }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); Thread.sleep(10) }
+        assertEquals("", radio.now.value.song); assertEquals("Pop", radio.player.mediaMetadata.artist.toString())
+    }
+
+    /** Schickt der Sender nach einem Lied den Namen, den nur der Datenstrom kennt, verschwindet das alte Lied. */
+    @Test fun altes_lied_bleibt_nicht_stehen() {
+        val s = station("eigen"); radio.play(s, listOf(s))
+        waitFor("Lied") { radio.now.value.song == "Amr Diab - Tamally Maak" }
+        waitFor("Lied weg") { radio.now.value.song.isEmpty() }
+        assertEquals("Pop", radio.player.mediaMetadata.artist.toString())
     }
 
     @Test fun ausfall_haelt_an_oder_spielt_aus_dem_land_weiter() {

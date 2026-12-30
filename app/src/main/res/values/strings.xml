@@ -164,5 +164,20 @@
     <string name="public_domain">Public domain</string>
     <string name="open_data">Open data</string>
     <plurals name="n_stations"><item quantity="one">%1$s station</item><item quantity="other">%1$s stations</item></plurals>
+    <string name="own_lists">Your own lists</string>
+    <string name="own_none">None imported yet</string>
+    <string name="own_text">Import a file with stations from your phone. The stations then behave like all the others. The list stays on this phone.</string>
+    <string name="own_import">Import list</string>
+    <string name="own_busy">Importing …</string>
+    <string name="own_known">Already there: %1$s.</string>
+    <string name="own_skipped">Unusable lines: %1$s.</string>
+    <string name="own_replaced">The previous version has been replaced.</string>
+    <string name="own_empty">There are no stations in this file.</string>
+    <string name="own_unreadable">The file cannot be read.</string>
+    <string name="own_too_big">The list is too large. The limit is %1$s stations in total.</string>
+    <string name="own_formats">WorldRadio lists (.tsv.gz) and M3U lists work. A list with the same name replaces the previous one.</string>
+    <string name="own_drop_q">Remove %1$s?</string>
+    <string name="own_drop_text">The stations in this list disappear from lists, map and search. They stay in your playlists.</string>
+    <plurals name="own_added"><item quantity="one">%1$s station added.</item><item quantity="other">%1$s stations added.</item></plurals>
     <plurals name="n_songs"><item quantity="one">%1$s song</item><item quantity="other">%1$s songs</item></plurals>
 </resources>

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.worldradio.app.App
 import de.worldradio.app.Now
+import de.worldradio.app.OwnList
 import de.worldradio.app.R
 import de.worldradio.app.Saved
 import de.worldradio.app.Station
@@ -66,6 +67,7 @@ sealed interface Screen {
     data object ListSettings : Screen
     data object Quality : Screen
     data object Hidden : Screen
+    data object Own : Screen
     data object Licenses : Screen
     data object LicenseText : Screen
 }
@@ -75,6 +77,7 @@ sealed interface Overlay {
     data class AddTo(val s: Station) : Overlay
     data class HideAsk(val s: Station) : Overlay
     data class DeleteAsk(val id: Long, val name: String) : Overlay
+    data class DropAsk(val list: OwnList) : Overlay
     data object Timer : Overlay
     data object NewList : Overlay
 }
@@ -172,6 +175,7 @@ fun Root(app: App, nav: Nav = keptNav) {
                         Screen.ListSettings -> ListSettingsScreen(saved)
                         Screen.Quality -> QualityScreen(saved)
                         Screen.Hidden -> HiddenScreen(saved)
+                        Screen.Own -> OwnScreen()
                         Screen.Licenses -> LicensesScreen()
                         Screen.LicenseText -> LicenseTextScreen()
                     }

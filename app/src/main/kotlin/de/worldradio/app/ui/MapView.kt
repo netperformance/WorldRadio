@@ -167,7 +167,7 @@ fun markers(map: WorldMap, visible: Visible, zoom: Float, places: Boolean, playi
     val signs = ArrayList<Marker>()
     for ((cc, l) in visible.byCountry) {
         val c = map.byCode[cc] ?: continue
-        val rest = l.filter { Spots.of(it) == null }
+        val rest = visible.noPlace[cc].orEmpty()
         // Hat kein Sender des Landes einen Ort, ist es nur von weitem ein Länderkreis. Sonst sähe er aus, als ließe er sich noch teilen.
         val sign = rest.size < l.size || zoom >= Camera.DETAIL * 0.9f
         if (rest.isNotEmpty()) (if (sign) signs else out) += Marker(c.x, c.y, rest, cc, sign)

@@ -64,8 +64,10 @@ import de.worldradio.app.Visible
 import de.worldradio.app.isDance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.text.NumberFormat
@@ -81,7 +83,9 @@ private val GENRES = mapOf("classical" to "Klassik", "classical music" to "Klass
     "talk" to "Gespräche", "news talk" to "Nachrichten", "christian" to "Christlich", "religious" to "Religiös", "local radio" to "Lokalsender", "local" to "Lokal",
     "local news" to "Lokalnachrichten", "public radio" to "Öffentlicher Sender", "community radio" to "Bürgerradio", "variety" to "Gemischt", "hits" to "Hits",
     "1960s" to "60er", "1970s" to "70er", "1980s" to "80er", "1990s" to "90er", "2000s" to "2000er", "2010s" to "2010er", "80s" to "80er", "90s" to "90er", "70s" to "70er", "60s" to "60er",
-    "culture" to "Kultur", "children" to "Kinder", "islamic" to "Islamisch", "folk" to "Folk", "traditional" to "Traditionell", "information" to "Information", "comedy" to "Comedy")
+    "culture" to "Kultur", "children" to "Kinder", "islamic" to "Islamisch", "folk" to "Folk", "traditional" to "Traditionell", "information" to "Information", "comedy" to "Comedy",
+    "christmas" to "Weihnachten", "soundtrack" to "Filmmusik", "video games" to "Videospiele", "old time radio" to "Hörspiele", "african" to "Afrikanisch",
+    "caribbean" to "Karibisch", "turkish" to "Türkisch", "world" to "Weltmusik", "electronic" to "Elektronisch")
 
 @Composable fun genre(s: Station): String? = s.genres.firstOrNull()?.let { g ->
     (if (locale().language == "de") GENRES[g.lowercase()] else null) ?: g.replaceFirstChar { it.uppercase() } }
@@ -369,7 +373,7 @@ private fun search(stations: List<Station>, q: String, limit: Int): List<Station
     return produceState<List<Station>?>(null, stations, words) {
         delay(120)
         value = withContext(Dispatchers.Default) {
-            stations.asSequence().filter { it.name.contains(words, ignoreCase = true) }
+            stations.asSequence().filter { ensureActive(); it.name.contains(words, ignoreCase = true) }
                 .sortedBy { !it.name.startsWith(words, ignoreCase = true) }.take(limit).toList()
         }
     }.value
@@ -484,15 +488,16 @@ private fun QualityHint(saved: Saved) {
 fun TripScreen(now: Now) {
     val app = LocalApp.current; val nav = LocalNav.current
     val visible by app.visible.collectAsState(); val map by app.map.collectAsState()
-    val camera = remember { Camera(0.5f, 0.4f, 1000f) }
+    val camera = remember { Camera(0.5f, 0.4f, 1000f) }; val scope = rememberCoroutineScope()
     val s = now.station
     fun travel() {
         val europe = map?.europe.orEmpty()
-        val pool = visible.stations.filter { when (nav.tripArea) { 1 -> it.cc in europe; 2 -> it.isDance(); else -> it.cc.isNotEmpty() } }
-        if (pool.isEmpty()) return
+        val area = nav.tripArea
         // Erst das Land würfeln, sonst landet man fast immer in den USA.
-        val route = pool.groupBy { it.cc }.values.shuffled().take(12).map { it.random() }
-        app.radio.play(route.first(), route)
+        fun go(lands: Collection<List<Station>>) { val route = lands.shuffled().take(12).map { it.random() }; if (route.isNotEmpty()) app.radio.play(route.first(), route) }
+        // Alle Genres durchzusehen dauert bei großen Listen, das darf die Anzeige nicht aufhalten.
+        if (area == 2) scope.launch { go(withContext(Dispatchers.Default) { visible.stations.filter { it.isDance() }.groupBy { it.cc }.values }) }
+        else go(visible.byCountry.filterKeys { if (area == 1) it in europe else it.isNotEmpty() }.values)
     }
     Column(Modifier.fillMaxSize().background(C.sea)) { Box(Modifier.weight(1f).fillMaxWidth()) {
         FollowMap(s, camera, 0.6f, Modifier.fillMaxSize(), edgeTop = 90f, edgeBottom = 8f, tag = nav.tripTag)

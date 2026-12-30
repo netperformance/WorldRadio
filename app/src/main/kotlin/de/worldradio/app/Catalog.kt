@@ -51,44 +51,58 @@ data class Station(
     val hasPlace get() = lat != null && lon != null
 }
 
-class Catalog(val date: String, val stations: List<Station>) {
+/** [aliases]: Adressen importierter Sender, die es unter einer etwas anderen Adresse schon gibt. */
+class Catalog(val date: String, val stations: List<Station>, val name: String = "", private val aliases: Map<String, Station> = emptyMap()) {
     /** Auch die weiteren Adressen führen zum Sender. So finden gemerkte Sender ihn, wenn Einträge zusammengefasst wurden. */
     val byUrl: Map<String, Station> by lazy {
         val all = HashMap<String, Station>(stations.size * 2)
+        all.putAll(aliases)
         for (s in stations) for (o in s.more) all[o.url] = s
         for (s in stations) all[s.url] = s
         all
+    }
+
+    /** Wie viele Sender es in jeder Stufe der Tonqualität gibt. */
+    val qualities: IntArray by lazy {
+        IntArray(5).also { a -> for (s in stations) if (s.more.isEmpty()) a[s.quality]++ else s.streams.mapTo(HashSet()) { it.quality }.forEach { a[it]++ } }
+    }
+
+    /** Liest die Zeilen einer Liste. Was oft vorkommt, steht nur einmal im Speicher. */
+    class Rows {
+        private val genreSets = HashMap<String, List<String>>()
+        private val shared = HashMap<String, String>()
+        private fun share(s: String) = shared.getOrPut(s) { s }
+
+        fun read(line: String): Station? {
+            val f = line.split('\t')
+            if (f.size < 10) return null
+            return Station(
+                url = f[0], name = f[1], cc = share(f[2]), region = share(f[3]),
+                lat = f[4].toFloatOrNull(), lon = f[5].toFloatOrNull(),
+                genres = genreSets.getOrPut(f[6]) { if (f[6].isEmpty()) emptyList() else f[6].split('|') },
+                codec = share(f[7]), bitrate = f[8].toIntOrNull() ?: 0,
+                quality = f[9].toIntOrNull() ?: 0,
+                more = if (f.size < 11 || f[10].isEmpty()) emptyList() else f[10].split('\u001e').mapNotNull { o ->
+                    o.split('\u001f').takeIf { it.size >= 4 }?.let { Stream(it[0], share(it[1]), it[2].toIntOrNull() ?: 0, it[3].toIntOrNull() ?: 0) }
+                },
+            )
+        }
     }
 
     companion object {
         const val FILE = "senderliste.tsv.gz"
         private const val ASSET = "senderliste.bin"
 
-        /** Format siehe werkzeug/sender_packen.py. */
+        /** Format siehe sender_packen.py. */
         fun parse(input: InputStream): Catalog = GZIPInputStream(input).bufferedReader().useLines { lines ->
             val it = lines.iterator()
             val head = (if (it.hasNext()) it.next() else "").split('\t')
             if (head.size < 3 || head[0] != "WR1") throw IOException("Unbekanntes Format")
-            val genreSets = HashMap<String, List<String>>()
-            val shared = HashMap<String, String>()
-            val list = ArrayList<Station>(head[2].toIntOrNull() ?: 1000)
-            while (it.hasNext()) {
-                val f = it.next().split('\t')
-                if (f.size < 10) continue
-                list += Station(
-                    url = f[0], name = f[1],
-                    cc = shared.getOrPut(f[2]) { f[2] }, region = shared.getOrPut(f[3]) { f[3] },
-                    lat = f[4].toFloatOrNull(), lon = f[5].toFloatOrNull(),
-                    genres = genreSets.getOrPut(f[6]) { if (f[6].isEmpty()) emptyList() else f[6].split('|') },
-                    codec = shared.getOrPut(f[7]) { f[7] }, bitrate = f[8].toIntOrNull() ?: 0,
-                    quality = f[9].toIntOrNull() ?: 0,
-                    more = if (f.size < 11 || f[10].isEmpty()) emptyList() else f[10].split('\u001e').mapNotNull { o ->
-                        o.split('\u001f').takeIf { it.size >= 4 }?.let { Stream(it[0], shared.getOrPut(it[1]) { it[1] }, it[2].toIntOrNull() ?: 0, it[3].toIntOrNull() ?: 0) }
-                    },
-                )
-            }
+            val rows = Rows()
+            val list = ArrayList<Station>((head[2].toIntOrNull() ?: 1000).coerceIn(0, OwnLists.MAX))
+            while (it.hasNext()) rows.read(it.next())?.let { s -> list += s }
             if (list.isEmpty()) throw IOException("Leere Liste")
-            Catalog(head[1], list)
+            Catalog(head[1], list, head.getOrElse(3) { "" })
         }
 
         /** Geladene Liste, wenn sie lesbar und nicht älter als die mitgelieferte ist. */
@@ -105,6 +119,8 @@ class Catalog(val date: String, val stations: List<Station>) {
 class Visible(val stations: List<Station>) {
     val byCountry: Map<String, List<Station>> = stations.groupBy { it.cc }
     val withPlace: List<Station> = stations.filter { Spots.of(it) != null }
+    /** Je Land die Sender, deren Ort nicht bekannt ist. */
+    val noPlace: Map<String, List<Station>> by lazy { byCountry.mapValues { (_, l) -> l.filter { Spots.of(it) == null } } }
 
     /** Die Reihe, durch die man von diesem Sender aus weiterschaltet: sein Land. */
     fun around(s: Station) = byCountry[s.cc] ?: listOf(s)
@@ -140,37 +156,43 @@ object Spots {
 
     class Spot(val x: Float, val y: Float)
 
-    private var known = HashMap<String, Spot?>()
-    private var grid = HashMap<Long, ArrayList<Spot>>()
-
     private fun key(gx: Int, gy: Int) = gx.toLong() shl 32 or (gy.toLong() and 0xffffffffL)
 
-    /** Neue Senderliste: alle Punkte neu verteilen. */
-    @Synchronized fun reset(stations: List<Station>) {
-        known = HashMap(stations.size * 2); grid = HashMap()
-        val last = HashMap<Pair<Float, Float>, Int>()
-        for (s in stations) known[s.url] = put(s, last)
+    @Volatile private var field = Field()
+
+    /** Neue Senderliste: alle Punkte neu verteilen. Bis das fertig ist, gelten die alten, damit die Karte nicht stockt. */
+    fun reset(stations: List<Station>) {
+        val fresh = Field(); val last = HashMap<Pair<Float, Float>, Int>()
+        for (s in stations) fresh.of(s, last)
+        field = fresh
     }
 
     /** Null: Der Ort ist nicht bekannt. Gemerkte Sender, die nicht mehr in der Liste stehen, bekommen hier noch einen Platz. */
-    @Synchronized fun of(s: Station): Spot? = if (s.url in known) known[s.url] else put(s, HashMap()).also { known[s.url] = it }
+    fun of(s: Station): Spot? = if (s.hasPlace) field.let { synchronized(it) { it.of(s, null) } } else null
 
-    private fun put(s: Station, last: HashMap<Pair<Float, Float>, Int>): Spot? {
-        if (!s.hasPlace) return null
-        val x = Mercator.x(s.lon!!.toDouble()); val y = Mercator.y(s.lat!!.toDouble())
-        val place = s.lat to s.lon
-        var i = last[place] ?: 0
-        while (true) {
-            // Goldener Winkel: füllt die Fläche gleichmäßig von innen nach außen.
-            val r = GAP * 0.62 * sqrt(i.toDouble()); val a = i * 2.399963
-            val px = x + r * cos(a); val py = y + r * sin(a)
-            i++
-            val gx = floor(px / GAP).toInt(); val gy = floor(py / GAP).toInt()
-            var free = true
-            for (dx in -1..1) for (dy in -1..1) grid[key(gx + dx, gy + dy)]?.forEach { if (hypot(it.x - px, it.y - py) < GAP * 0.98) free = false }
-            if (!free) continue
-            last[place] = i
-            return Spot(px.toFloat(), py.toFloat()).also { grid.getOrPut(key(gx, gy)) { ArrayList(1) } += it }
+    private class Field {
+        private val known = HashMap<String, Spot>()
+        private val grid = HashMap<Long, ArrayList<Spot>>()
+
+        fun of(s: Station, last: HashMap<Pair<Float, Float>, Int>?): Spot? = known[s.url] ?: put(s, last ?: HashMap())?.also { known[s.url] = it }
+
+        private fun put(s: Station, last: HashMap<Pair<Float, Float>, Int>): Spot? {
+            if (!s.hasPlace) return null
+            val x = Mercator.x(s.lon!!.toDouble()); val y = Mercator.y(s.lat!!.toDouble())
+            val place = s.lat to s.lon
+            var i = last[place] ?: 0
+            while (true) {
+                // Goldener Winkel: füllt die Fläche gleichmäßig von innen nach außen.
+                val r = GAP * 0.62 * sqrt(i.toDouble()); val a = i * 2.399963
+                val px = x + r * cos(a); val py = y + r * sin(a)
+                i++
+                val gx = floor(px / GAP).toInt(); val gy = floor(py / GAP).toInt()
+                var free = true
+                for (dx in -1..1) for (dy in -1..1) grid[key(gx + dx, gy + dy)]?.forEach { if (hypot(it.x - px, it.y - py) < GAP * 0.98) free = false }
+                if (!free) continue
+                last[place] = i
+                return Spot(px.toFloat(), py.toFloat()).also { grid.getOrPut(key(gx, gy)) { ArrayList(1) } += it }
+            }
         }
     }
 }

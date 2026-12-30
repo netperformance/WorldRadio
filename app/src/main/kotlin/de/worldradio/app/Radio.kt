@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.metadata.icy.IcyHeaders
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,20 +54,17 @@ data class Now(
     val stuck: Boolean = false,
     val hidden: Set<String> = emptySet(),
 ) {
-    /** Alle Sender der Reihe nach dem laufenden, am Ende geht es vorne weiter. Mit [way] -1 andersherum. */
-    fun following(way: Int): List<Station> {
-        val i = queue.indexOfFirst { it.url == station?.url }
-        val all = (queue.drop(i + 1) + queue.take(maxOf(i, 0))).filter { it.url !in hidden }
-        return if (way < 0) all.asReversed() else all
+    /** Stelle des laufenden Senders. Listen können Hunderttausende Sender haben, deshalb nur einmal suchen. */
+    private val at by lazy { queue.indexOfFirst { it.url == station?.url } }
+
+    /** Alle Sender der Reihe nach dem laufenden, am Ende geht es vorne weiter. Mit [way] -1 andersherum. Ausgeblendete werden übersprungen. */
+    fun following(way: Int): Sequence<Station> {
+        val from = if (at < 0 && way < 0) 0 else at
+        return (1..if (at < 0) queue.size else queue.size - 1).asSequence().map { queue[Math.floorMod(from + it * way, queue.size)] }.filter { it.url !in hidden }
     }
 
     /** Der nächste oder vorherige Sender. Ausgeblendete werden übersprungen, bleiben aber in der Reihe, falls sie zurückgeholt werden. */
-    fun neighbour(step: Int): Station? {
-        val open = queue.filter { it.url !in hidden || it.url == station?.url }
-        val i = open.indexOfFirst { it.url == station?.url }
-        if (i < 0) return open.firstOrNull()
-        return if (open.size < 2) null else open[Math.floorMod(i + step, open.size)]
-    }
+    fun neighbour(step: Int): Station? = following(if (at < 0) 1 else step).firstOrNull()
 }
 
 /**
@@ -92,6 +90,13 @@ class Radio(
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(10_000, 20_000, 1_500, 3_000).build())
             .build().also { it.addListener(this) }
+
+        /** So nennt sich der Sender im Datenstrom selbst (icy-name), oft anders als in der Liste. */
+        fun ownName(): String? = player.currentTracks.groups.firstNotNullOfOrNull { g ->
+            (0 until g.length).firstNotNullOfOrNull { i ->
+                g.getTrackFormat(i).metadata?.let { m -> (0 until m.length()).firstNotNullOfOrNull { (m[it] as? IcyHeaders)?.name } }
+            }
+        }
 
         override fun onPlayerError(error: PlaybackException) {
             broken = true
@@ -300,10 +305,11 @@ class Radio(
         if (old.mediaMetadata != fresh) main.player.replaceMediaItem(0, old.buildUpon().setMediaMetadata(fresh).build())
     }
 
+    /** Einzige Stelle, an der ein Titel zum Lied wird. Player, Leiste, Sperrbildschirm und "Lied merken" lesen alle [Now.song]. */
     private fun song(title: String) {
-        val clean = title.trim().trim('-').trim()
-        if (clean == state.value.song || clean == state.value.station?.name) return
-        state.update { it.copy(song = clean) }
+        val song = SongTitle.songOf(title, listOfNotNull(state.value.station?.name, main.ownName()))
+        if (song == state.value.song) return
+        state.update { it.copy(song = song) }
         describe()
     }
 

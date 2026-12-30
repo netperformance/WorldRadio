@@ -60,12 +60,12 @@ object Updater {
                             }
                         }
                         val fresh = Catalog.parse(temp.inputStream()) // erst prüfen, dann übernehmen
-                        val old = app.catalog.value
+                        val old = app.base.value // ohne die eigenen Listen
                         if (old != null && fresh.stations.size < old.stations.size / 3) throw IOException("Liste unvollständig")
                         if (!temp.renameTo(file)) throw IOException("Nicht gespeichert")
                         if (old == null || fresh.date >= old.date) {
                             app.take(fresh)
-                            if (old != null) tellOutages(app, old, fresh)
+                            if (old != null) tellOutages(app, old, app.catalog.value ?: fresh)
                         }
                         done(app, c.getHeaderField("ETag").orEmpty())
                     }
@@ -106,7 +106,7 @@ object Updater {
 class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext.app
-        if (app.catalog.value == null) withContext(Dispatchers.IO) { app.take(Catalog.load(app)) }
+        if (app.base.value == null) withContext(Dispatchers.IO) { app.take(Catalog.load(app)) }
         return if (Updater.run(app) == UpdateResult.FAILED && runAttemptCount < 3) Result.retry() else Result.success()
     }
 

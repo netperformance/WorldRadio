@@ -13,9 +13,11 @@ Ohne ihn baut die App trotzdem, die Release-APK ist dann nur unsigniert.
 | Datei | Inhalt |
 |---|---|
 | `Radio.kt` | Wiedergabe, Vorladen, Ausfälle, Einschlaftimer |
+| `SongTitle.kt` | Trennt Liedtitel von Sendernamen |
 | `RadioService.kt` | Hintergrund und Sperrbildschirm |
 | `Leveler.kt` | Lautstärke angleichen |
 | `Catalog.kt`, `Update.kt` | Senderliste, Weltkarte, Aktualisierung über GitHub |
+| `Import.kt` | Eigene Senderlisten importieren (WorldRadio-Format, M3U) |
 | `Store.kt` | Playlisten, Lieder, Einstellungen |
 | `ui/` | alle Screens |
 

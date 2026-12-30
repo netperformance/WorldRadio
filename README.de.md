@@ -43,6 +43,7 @@ siehe [Installation](#installation).
 - [Woher die Sender kommen](#woher-die-sender-kommen)
 - [Voraussetzungen](#voraussetzungen)
 - [Installation](#installation)
+- [Eigene Listen importieren](#eigene-listen-importieren)
 - [Selbst bauen](#selbst-bauen)
 - [Senderliste erstellen](#senderliste-erstellen)
 - [Aufbau des Projekts](#aufbau-des-projekts)
@@ -51,6 +52,7 @@ siehe [Installation](#installation).
 ## Funktionen
 - **Weltkarte und Länderliste** – vom Land bis zum einzelnen Sender hineinzoomen. Ein Tipp zeigt nur Infos, abgespielt wird erst mit dem Knopf.
 - **Playlisten** – Favoriten und beliebig viele eigene Listen.
+- **Eigene Senderlisten importieren** – als M3U oder im WorldRadio-Format, siehe [Eigene Listen importieren](#eigene-listen-importieren).
 - **Gemerkte Lieder** – den laufenden Titel merken und später bei Spotify oder YouTube suchen.
 - **Lautstärke angleichen** – laute Sender und laute Werbung werden leiser. Auf Wunsch ist alles gleich laut.
 - **Schnell durchzappen** – der nächste Sender wird vorgeladen.
@@ -85,6 +87,7 @@ siehe [Installation](#installation).
 ## Datenschutz
 - **Kein Konto, keine Auswertung, keine Werbung der App.** Sender können eigene Werbung ausstrahlen.
 - **Playlisten, Lieder und Einstellungen bleiben auf dem Handy.**
+- **Importierte Listen bleiben auf dem Handy** und sind auch von der Cloud-Sicherung des Handys ausgenommen.
 - **Verbindungen:** Die App verbindet sich direkt mit dem gespielten und dem vorgeladenen nächsten Sender. Diese sehen deine IP-Adresse, wie bei jedem Webradio.
   Die Senderliste wird aus den Releases dieses Projekts aktualisiert.
 - **Der Standort** ist freiwillig und dient nur dazu, die Karte beim Tipp auf den Zielknopf auszurichten.
@@ -111,6 +114,24 @@ Sender ohne belegbares Land stehen unter „Ohne Landesangabe“. Das ist sehr z
 3. WorldRadio starten und ein Land auswählen, oder dich von der Zufallsreise überraschen lassen.
 
 Neue Versionen lassen sich über die alte installieren, Playlisten und Einstellungen bleiben erhalten.
+
+## Eigene Listen importieren
+Du hast eine eigene Senderliste? Kopiere die Datei aufs Handy und dann in WorldRadio:
+
+1. **Einstellungen › Eigene Listen** öffnen.
+2. **Liste importieren** antippen und die Datei auswählen.
+
+Die Sender verhalten sich danach wie alle anderen: Länderliste, Karte, Suche, Playlisten, Player und Zufallsreise.
+
+- **Formate:** M3U-Listen und WorldRadio-Listen (`.tsv.gz`, siehe [Senderliste erstellen](#senderliste-erstellen)).
+- **Nichts doppelt:** Sender, deren Adresse die App schon kennt, werden übersprungen.
+- **Aktualisieren:** Eine Liste mit demselben Dateinamen ersetzt die vorige.
+- **Entfernen:** Den Papierkorb neben der Liste antippen. Sender in deinen Playlisten bleiben dort stehen.
+- **Kein Land angegeben?** Solche Sender stehen unter „Ohne Landesangabe“ und in der Suche, aber nicht auf der Karte oder in der Zufallsreise. In M3U-Dateien liest
+  die App das Land aus `tvg-country="DE"` oder aus einem `group-title`, der ein Ländername ist. Jeder andere `group-title` gilt als Genre.
+- **Grenze:** zusammen 500.000 importierte Sender.
+
+Importierte Sender werden nicht geprüft. Ob sie spielen, hängt von deiner Liste ab.
 
 ## Selbst bauen
 Nötig sind JDK 17 oder neuer und das Android SDK. Den Ordner `app` in Android Studio öffnen, oder:
@@ -150,10 +171,12 @@ app/src/main/kotlin/de/worldradio/app/
   Radio.kt, RadioService.kt   Wiedergabe, Vorladen, Ausfälle, Sperrbildschirm
   Leveler.kt                  Lautstärke angleichen
   Catalog.kt, Update.kt       Senderliste und ihre Aktualisierung
+  Import.kt                   Eigene Senderlisten
   Store.kt                    Playlisten, Lieder, Einstellungen
   ui/                         Oberfläche mit Jetpack Compose und die Karte
 sender_*.py                   Sender sammeln, zuordnen, prüfen und packen
 orte.tsv.gz                   Ortsnamen (GeoNames)
+orte_genres.csv               Orte und Genres, die in den Quellen fehlen
 landesmitten.txt              Mittelpunkte der Länder, gelten nie als Ort
 webbelege.json.gz             Hinweise auf das Land aus Webseiten der Sender, Wikidata, laut.fm und zeno.fm
 docs/                         Icon und Bilder
