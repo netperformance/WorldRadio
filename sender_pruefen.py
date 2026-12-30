@@ -19,15 +19,19 @@ der naechste Start dort weiter. Braucht nur Python ab 3.10, keine Zusatzpakete.
 """
 import argparse
 import asyncio
+import atexit
 import csv
 import ipaddress
 import json
 import math
 import os
+import queue
 import random
+import shutil
 import socket
 import ssl
 import sys
+import threading
 import time
 import warnings
 from collections import Counter, defaultdict
@@ -54,6 +58,90 @@ class Defekt(Exception):
     def __init__(self, grund, nochmal=False):
         super().__init__(grund)
         self.grund, self.nochmal = grund, nochmal
+
+
+# ---------------------------------------------------------------- Anzeige
+
+class Ausgabe:
+    """Zeigt alles im Fenster und schreibt es auf Wunsch zusaetzlich in ein Protokoll.
+
+    Das Fenster wird aus einem eigenen Faden beschrieben: Markiert jemand dort Text,
+    haelt Windows die Ausgabe an, und die Pruefung wuerde sonst mit stehen bleiben.
+    """
+    encoding = "utf-8"
+
+    def __init__(self, fenster, protokoll=None):
+        self.fenster = fenster
+        self.live = fenster.isatty()  # nur ein echtes Fenster bekommt die laufende Zeile
+        self.datei = open(protokoll, "a", encoding="utf-8", buffering=1) if protokoll else None
+        self.post = queue.Queue()
+        self.faden = threading.Thread(target=self._zeigen, daemon=True)
+        self.faden.start()
+        atexit.register(self.schliessen)
+
+    def _zeigen(self):
+        belegt = 0  # Laenge der laufenden Zeile, die noch im Fenster steht
+        while (eintrag := self.post.get()) is not None:
+            art, text = eintrag
+            try:
+                if art == "zeile":
+                    text = text[:max(10, shutil.get_terminal_size().columns - 1)]
+                    self.fenster.write("\r" + text.ljust(belegt))
+                    belegt = len(text)
+                else:
+                    if belegt:
+                        self.fenster.write("\r" + " " * belegt + "\r")
+                        belegt = 0
+                    self.fenster.write(text)
+                self.fenster.flush()
+            except (OSError, ValueError):
+                pass  # Fenster nicht mehr da, das Protokoll laeuft weiter
+
+    def write(self, text):
+        if self.datei:
+            self.datei.write(text)
+        self.post.put(("text", text))
+        return len(text)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return self.live
+
+    def zwischenstand(self, text):
+        """Zeile fuer das Protokoll. Im Fenster steht dafuer die laufende Zeile."""
+        if self.live:
+            if self.datei:
+                self.datei.write(text + "\n")
+        else:
+            self.write(text + "\n")
+
+    def zeile(self, text):
+        """Laufende Zeile im Fenster, wird immer wieder ueberschrieben."""
+        if self.live:
+            self.post.put(("zeile", text))
+
+    def schliessen(self):
+        self.post.put(None)
+        self.faden.join(5)
+
+
+def dauer(sekunden):
+    minuten = math.ceil(sekunden / 60)
+    return f"{minuten} Min." if minuten < 60 else f"{minuten // 60} Std. {minuten % 60} Min."
+
+
+def fortschritt(versuch, fertig, gesamt, gut, vergangen, pause):
+    teil = fertig / gesamt if gesamt else 1
+    voll = int(teil * 20)
+    text = (f"  Durchgang {versuch} [{'#' * voll}{'.' * (20 - voll)}] {int(teil * 100):3d} %  "
+            f"{fertig}/{gesamt}, {gut} ok")
+    if pause:
+        return text + ", Pause (Internet gestoert)"
+    if fertig and vergangen > 30:  # vorher ist die Schaetzung zu ungenau
+        text += f", noch ca. {dauer(vergangen / fertig * (gesamt - fertig))}"
+    return text
 
 
 # ---------------------------------------------------------------- Tondaten erkennen
@@ -463,7 +551,7 @@ async def leitung_ok():
     return sum(await asyncio.gather(*map(test, ["1.1.1.1", "8.8.8.8", "9.9.9.9"]))) >= 2
 
 
-async def durchgang(offen, alle, stand, versuch, a, ende):
+async def durchgang(offen, alle, stand, versuch, a, ende, aus):
     """Ein Ausfall zaehlt nur, wenn der eigene Anschluss waehrend der ganzen Pruefung in Ordnung war."""
     p = Pruefer(a.gleichzeitig, a.je_server, a.zeit if versuch == 1 else a.zeit * 1.5, a.pro_sekunde)
     random.shuffle(offen)
@@ -474,6 +562,7 @@ async def durchgang(offen, alle, stand, versuch, a, ende):
     start, gesamt, fertig, gut = time.monotonic(), len(offen), 0, 0
     aufgaben = {starten(k) for k in offen}
     wartend, gestoert, meldung, kontrolle = [], float("-inf"), 0.0, None
+    anzeige = 0.0
     with open(STAND, "a", encoding="utf-8", buffering=1) as f:
         def speichern(r):
             nonlocal fertig, gut
@@ -523,7 +612,10 @@ async def durchgang(offen, alle, stand, versuch, a, ende):
                 await asyncio.sleep(0.3)
                 if jetzt - meldung > 20:
                     meldung = jetzt
-                    print(f"  Durchgang {versuch}: {fertig}/{gesamt} geprueft, {gut} funktionieren", flush=True)
+                    aus.zwischenstand(f"  Durchgang {versuch}: {fertig}/{gesamt} geprueft, {gut} funktionieren")
+                if jetzt - anzeige > 1:
+                    anzeige = jetzt
+                    aus.zeile(fortschritt(versuch, fertig, gesamt, gut, jetzt - start, not p.frei.is_set() and gestoert > 0))
         finally:
             for x in aufgaben:
                 x.cancel()
@@ -533,15 +625,15 @@ async def durchgang(offen, alle, stand, versuch, a, ende):
     return True
 
 
-async def pruefen(alle, stand, erster, a):
+async def pruefen(alle, stand, erster, a, aus):
     schleife = asyncio.get_running_loop()
     schleife.set_default_executor(ThreadPoolExecutor(64))
     schleife.set_exception_handler(lambda *_: None)  # abgebrochene Verbindungen nicht einzeln melden
     ende = time.monotonic() + a.zeitlimit if a.zeitlimit else float("inf")
-    if erster and not await durchgang(erster, alle, stand, 1, a, ende):
+    if erster and not await durchgang(erster, alle, stand, 1, a, ende, aus):
         return False
     zweiter = [k for k in alle if k in stand and stand[k]["offen"]]
-    return not zweiter or await durchgang(zweiter, alle, stand, 2, a, ende)
+    return not zweiter or await durchgang(zweiter, alle, stand, 2, a, ende, aus)
 
 
 def csv_sicher(wert):
@@ -559,6 +651,7 @@ def csv_schreiben(name, kopf, zeilen):
 
 
 def listen_schreiben(alle, stand):
+    print("Listen werden geschrieben ...")
     gruppen = defaultdict(list)
     for k, s in alle.items():
         gruppen[status(stand.get(k))].append((s, stand.get(k)))
@@ -587,6 +680,7 @@ def listen_schreiben(alle, stand):
                              "Naechster Test", "Quellen"],
                       ([s["name"], s["land"], s["urls"][0], n["grund"], n["tage"], n["seit"], n["letzter"],
                         naechster_test(n), ", ".join(s["quellen"])] for s, n in gruppen[gruppe]))
+    print("Datei fuer die App wird erzeugt ...")
     try:  # kleine Datei fuer die App
         import sender_packen
         sender_packen.packen(ORDNER, ORDNER / "senderliste.tsv.gz")
@@ -607,7 +701,9 @@ def main():
     p.add_argument("--zeitlimit", type=float, default=0, help="nach so vielen Sekunden pausieren")
     p.add_argument("--nur-listen", action="store_true", help="nicht pruefen, nur die Listen aus dem Stand schreiben")
     p.add_argument("--trotzdem", action="store_true", help="Listen auch bei auffaellig vielen Ausfaellen schreiben")
+    p.add_argument("--protokoll", metavar="DATEI", help="alle Meldungen zusaetzlich an diese Datei anhaengen")
     a = p.parse_args()
+    aus = sys.stdout = sys.stderr = Ausgabe(sys.stdout, a.protokoll)
 
     sperre = socket.socket()  # verhindert zwei gleichzeitige Laeufe
     try:
@@ -617,6 +713,7 @@ def main():
     quelle = DATEN / "gesammelt.json"
     if not quelle.exists():
         sys.exit("Zuerst sender_sammeln.py ausfuehren.")
+    aus.zeile("Senderliste wird geladen ...")
     with open(quelle, encoding="utf-8") as f:
         alle = json.load(f)["sender"]
     stand, zeilen = stand_laden()
@@ -635,7 +732,7 @@ def main():
     except (ImportError, ValueError, OSError):
         pass
     try:
-        fertig = asyncio.run(pruefen(alle, stand, erster, a))
+        fertig = asyncio.run(pruefen(alle, stand, erster, a, aus))
     except KeyboardInterrupt:
         fertig = False
     if not fertig:
