@@ -69,7 +69,7 @@ class Colors(
     val dark: Boolean, val sea: Color, val land: Color, val border: Color, val card: Color, val soft: Color,
     val ink: Color, val muted: Color, val line: Color, val strong: Color, val onStrong: Color, val bar: Color,
     val off: Color, val alarm: Color,
-    val red: Color = Color(0xFFC8371F), val redText: Color = red, val brown: Color = Color(0xFF6A5B3E), val blue: Color = Color(0xFF1F6FD6),
+    val red: Color = Color(0xFFC8371F), val redText: Color = red, val blue: Color = Color(0xFF1F6FD6),
 )
 
 val Light = Colors(false, Color(0xFFBFDDE6), Color(0xFFF7F5EC), Color(0xFFB9B29A), Color.White, Color(0xFFE4EFF3),
@@ -102,7 +102,7 @@ enum class Ic(val d: String, val filled: Boolean = false) {
     Plus("M12 5v14M5 12h14"), Minus("M5 12h14"), Left("M15 5l-7 7 7 7"), Right("M9 5l7 7-7 7"), Up("M5 15l7-7 7 7"), Down("M5 9l7 7 7-7"),
     Close("M6 6l12 12M18 6L6 18"), Warn("M12 4L3 20h18zM12 10v4M12 17v.5"), Clock("M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2"),
     Hide("M3 3l18 18M10.6 5.2A10 10 0 0 1 12 5c5 0 8.5 4 10 7a16 16 0 0 1-3 3.9M6.5 6.6C4.3 8 2.8 10.2 2 12c1.5 3 5 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"),
-    Volume("M4 10v4h4l5 4V6l-5 4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"), Add("M4 6h12M4 11h12M4 16h7M18 13v8M14 17h8"),
+    Add("M4 6h12M4 11h12M4 16h7M18 13v8M14 17h8"),
     Settings("M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"), Check("M5 12l5 5 9-10"), Mark("M7 4h10v16l-5-4-5 4z"),
     Music("M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"),
     Map("M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"), Trash("M5 7h14M10 4h4M7 7l1 13h8l1-13"),

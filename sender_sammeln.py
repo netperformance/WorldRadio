@@ -2,6 +2,7 @@
 """Sammelt Radiosender aus allen offenen Projekten und fuehrt sie zusammen.
 
 Ergebnis: daten/gesammelt.json (noch ungeprueft, Dubletten entfernt)
+Das Land wird mit sender_laender.py an Belegen geprueft und berichtigt.
 Danach:   python sender_pruefen.py
 
 Braucht nur Python ab 3.10, keine Zusatzpakete.
@@ -14,6 +15,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit
+
+import sender_laender
 
 ORDNER = Path(__file__).resolve().parent
 DATEN = ORDNER / "daten"
@@ -231,6 +234,10 @@ def main():
         with open(ziel, encoding="utf-8") as f:
             for key, s in json.load(f)["sender"].items():
                 alle.setdefault(key, s)
+    for s in alle.values():  # die urspruengliche Angabe zaehlt, nicht das Ergebnis vom letzten Mal
+        s["landescode"] = s.pop("land_angabe", s["landescode"])
+    print("Laender werden geprueft, das dauert etwa zwei Minuten ...", flush=True)
+    sender_laender.zuordnen(alle)
     with open(ziel, "w", encoding="utf-8") as f:
         json.dump({"quellen": zahlen, "sender": alle}, f, ensure_ascii=False)
     print(f"\n{len(alle)} verschiedene Adressen in daten/gesammelt.json")

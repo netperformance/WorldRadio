@@ -71,7 +71,6 @@ sealed interface Overlay {
     data class Info(val s: Station, val queue: List<Station>) : Overlay
     data class AddTo(val s: Station) : Overlay
     data class HideAsk(val s: Station) : Overlay
-    data class Volume(val s: Station) : Overlay
     data class DeleteAsk(val id: Long, val name: String) : Overlay
     data object Timer : Overlay
     data object NewList : Overlay
@@ -90,6 +89,7 @@ class Nav {
     var search by mutableStateOf("")
     var byCount by mutableStateOf(false)
     val camera = Camera()
+    var focused = "" // zu diesem Sender ist die Karte zuletzt gesprungen
     var picked by mutableStateOf<Marker?>(null)
     var tripArea by mutableStateOf(0)
 

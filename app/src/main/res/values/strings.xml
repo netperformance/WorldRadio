@@ -20,7 +20,8 @@
     <string name="stations">Stations</string>
     <string name="all_countries">All countries</string>
     <string name="no_country">No country given</string>
-    <string name="no_place">No exact place</string>
+    <string name="no_place">%s without place</string>
+    <string name="no_place_text">For these stations only the country is known, not the exact place.</string>
     <string name="nothing">Nothing found.</string>
     <string name="as_list">As list</string>
     <string name="play">Play</string>
@@ -43,7 +44,7 @@
     <string name="waiting_net">Waiting for the internet …</string>
     <string name="save_song">Save song</string>
     <string name="song_saved">Saved</string>
-    <string name="to_playlist">To playlist</string>
+    <string name="add">Add</string>
     <string name="add_title">Add to playlist</string>
     <string name="new_playlist">New playlist</string>
     <string name="create">Create</string>
@@ -61,7 +62,6 @@
     <string name="timer_none">No timer</string>
     <string name="fade">Fade out slowly</string>
     <string name="fade_sub">Gets quieter in the last minute</string>
-    <string name="volume">Volume</string>
     <string name="random">Random</string>
     <string name="trip">Random trip</string>
     <string name="trip_in">You are in %1$s</string>
@@ -108,7 +108,6 @@
     <string name="even0s">You hear the sound exactly as broadcast.</string>
     <string name="even1s">Loud stations and loud ads are turned down. Quiet parts stay quiet.</string>
     <string name="even2s">Loud parts get quieter, quiet parts get louder. Good for falling asleep.</string>
-    <string name="only_for">Only for %1$s</string>
     <string name="playback">Playback</string>
     <string name="preload">Preload next station</string>
     <string name="preload_s">Skip through stations without waiting</string>

@@ -29,7 +29,6 @@ data class Saved(
     val language: String = "", // leer: wie das Handy
     val look: Int = 0, // 0 hell, 1 dunkel, 2 wie das Handy
     val even: Int = 1, // 0 aus, 1 nicht zu laut, 2 alles gleich laut
-    val evenFor: Map<String, Int> = emptyMap(),
     val preload: Boolean = true,
     val preloadMobile: Boolean = false,
     val goOn: Boolean = true,
@@ -47,7 +46,6 @@ data class Saved(
     val etag: String = "",
 ) {
     val favorites get() = playlists.first { it.id == FAVORITES }
-    fun evenOf(s: Station) = evenFor[s.url] ?: even
 
     companion object {
         const val FAVORITES = 0L
@@ -123,10 +121,5 @@ class Store(context: Context, scope: CoroutineScope) {
         val old = d.songs.firstOrNull { it.title == title && it.station == station }
         if (old != null) d.copy(songs = d.songs - old)
         else d.copy(songs = listOf(Song(title, station, System.currentTimeMillis())) + d.songs)
-    }
-
-    /** Eigene Stufe je Sender. Gleich der allgemeinen Stufe heißt: keine Ausnahme mehr. */
-    fun setEven(s: Station, level: Int) = edit { d ->
-        d.copy(evenFor = if (level == d.even) d.evenFor - s.url else d.evenFor + (s.url to level))
     }
 }

@@ -8,18 +8,26 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.moveBy
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import de.worldradio.app.ui.Nav
 import de.worldradio.app.ui.Overlay
 import de.worldradio.app.ui.Root
 import de.worldradio.app.ui.Screen
+import de.worldradio.app.ui.Camera
 import de.worldradio.app.ui.markers
+import de.worldradio.app.ui.place
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -95,13 +103,13 @@ class AppTest {
         app.radio.play(list[0], list)
         nav.player = true
         shot("10_player")
+        rule.onNodeWithText("Lautstärke").assertDoesNotExist() // nur noch in den Einstellungen, für alle Sender
+        rule.onAllNodesWithText("Playlisten").onLast().performClick() // öffnet die eigenen Sender, die Wiedergabe läuft weiter
+        rule.waitForIdle(); assertFalse(nav.player); assertEquals(Screen.Lists, nav.stack.last()); assertTrue(app.radio.now.value.on)
+        rule.onNodeWithText("Favoriten").assertExists(); nav.player = true
         app.radio.setTimer(30)
         shot("11_player_timer")
         nav.over(Overlay.Timer); shot("12_timer"); nav.closeOver()
-        nav.over(Overlay.Volume(list[0])); shot("13_lautstaerke")
-        rule.onNodeWithText("Aus").performClick()
-        assertEquals(0, app.store.now.evenOf(list[0])); assertEquals(1, app.store.now.evenOf(list[1]))
-        nav.closeOver()
         nav.over(Overlay.AddTo(list[0])); shot("14_aufnehmen"); nav.closeOver()
         app.radio.report(); shot("15_ausfall")
         app.radio.dismissFailure(); nav.tab(Screen.Lists); shot("16_playlisten")
@@ -157,4 +165,50 @@ class AppTest {
         nav.picked = markers(m, app.visible.value, 200_000f, true).first { it.single != null }; shot("33_karte_sender")
     }
 
+    /** Aarons Fall: ganz nah in Südafrika, ein Sender läuft, seine Karte ist offen, dann auf das Schild "ohne Ort" tippen. */
+    @Test fun schild_ohne_ort_fuehrt_zur_liste() {
+        ready()
+        val m = app.map.value!!; val land = m.byCode["ZA"]!!
+        val all = app.visible.value.byCountry["ZA"]!!; val rest = all.filter { !it.hasPlace }
+        val near = all.first { it.hasPlace }
+        nav.camera.x = land.x; nav.camera.y = land.y; nav.camera.zoom = Camera.MAX
+        nav.focused = near.url; app.radio.play(near, all)
+        val open = markers(m, app.visible.value, 200_000f, true).first { it.single != null }
+        for (kind in listOf("ruhig", "wackelig", "doppelt")) {
+            nav.picked = open; shot("34_ohne_ort_$kind")
+            rule.onNodeWithContentDescription("Karte").performTouchInput {
+                when (kind) {
+                    "ruhig" -> click(center)
+                    "wackelig" -> { down(center); advanceEventTime(60); moveBy(androidx.compose.ui.geometry.Offset(6f, 5f)); advanceEventTime(60); up() }
+                    else -> doubleClick(center)
+                }
+            }
+            shot("35_nach_dem_tippen_$kind")
+            assertEquals("$kind: Karte des Landes ist offen", "ZA" to rest.size, nav.picked?.let { it.cc to it.count })
+        }
+        rule.onNodeWithText("Als Liste").performClick(); shot("36_liste_ohne_ort")
+        rule.onAllNodesWithText("Südafrika").onFirst().assertExists()
+        rule.onNodeWithText(rest.first().name).assertExists()
+        app.radio.pause()
+    }
+
+    @Test fun karte_springt_beim_wechsel_zum_sender_und_zeigt_alle_punkte() {
+        ready()
+        val m = app.map.value!!
+        val list = listOf("DE", "ZA", "JP").map { cc -> app.visible.value.byCountry[cc]!!.first { it.hasPlace } } +
+            app.visible.value.byCountry["BR"]!!.first { !it.hasPlace }
+        fun centred(c: Camera, s: de.worldradio.app.Station) = m.place(s)!!.let { kotlin.math.abs(it.x - c.x) < 1e-4 && kotlin.math.abs(it.y - c.y) < 1e-4 }
+        fun settle() { rule.waitForIdle(); rule.mainClock.advanceTimeBy(700); rule.waitForIdle() }
+        app.radio.play(list[0], list); settle()
+        assertTrue(centred(nav.camera, list[0]))
+        nav.picked = markers(m, app.visible.value, 200_000f, true).first { it.single != null }
+        rule.onNodeWithContentDescription("Nächster Sender").performClick(); settle()
+        assertTrue(centred(nav.camera, list[1])); assertEquals(list[1], nav.picked?.single); shot("37_sprung")
+        nav.camera.zoom = 1500f; nav.camera.own = true // selbst gewählte Vergrößerung bleibt
+        app.radio.next(); settle()
+        assertTrue(centred(nav.camera, list[2])); assertEquals(1500f, nav.camera.zoom, 1f)
+        nav.player = true; shot("38_player_punkte")
+        app.radio.next(); shot("39_player_ohne_ort")
+        app.radio.pause()
+    }
 }

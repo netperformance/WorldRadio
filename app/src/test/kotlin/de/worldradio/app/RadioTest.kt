@@ -93,6 +93,20 @@ class RadioTest {
         radio.resume(); waitFor("weiter") { radio.now.value.sounding }
     }
 
+    @Test fun ausgeblendeter_sender_ist_kein_nachbar_mehr() {
+        val q = listOf(station("a"), station("b"), station("c"))
+        radio.play(q[1], q)
+        waitFor("b spielt") { radio.now.value.sounding }
+        radio.hide(q[1])
+        waitFor("c spielt") { radio.now.value.sounding && radio.now.value.station == q[2] }
+        assertEquals("links steht a statt des ausgeblendeten b", q[0], radio.now.value.neighbour(-1))
+        radio.previous()
+        waitFor("a spielt") { radio.now.value.sounding && radio.now.value.station == q[0] }
+        assertEquals(q[2], radio.now.value.neighbour(1))
+        app.store.unhide(q[1])
+        waitFor("b wieder da") { radio.now.value.neighbour(1) == q[1] }
+    }
+
     @Test fun lied_steht_auch_nach_dem_wechsel_auf_vorgeladenen_sender_da() {
         val q = listOf(station("a"), station("b"))
         radio.play(q[0], q)

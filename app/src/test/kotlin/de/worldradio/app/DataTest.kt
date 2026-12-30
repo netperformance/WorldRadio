@@ -42,7 +42,7 @@ class DataTest {
         assertEquals(c.stations.size, c.byUrl.size)
         waitFor { app.map.value != null }
         val missing = c.stations.map { it.cc }.toSet() - app.map.value!!.byCode.keys
-        assertEquals(setOf("", "UN"), missing) // ohne Land gibt es keinen Kreis, nur die Liste
+        assertEquals(setOf(""), missing) // ohne Land gibt es keinen Kreis, nur die Liste
     }
 
     @Test fun eigene_daten_ueberleben_den_neustart() {

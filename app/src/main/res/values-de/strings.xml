@@ -20,7 +20,8 @@
     <string name="stations">Sender</string>
     <string name="all_countries">Alle Länder</string>
     <string name="no_country">Ohne Landesangabe</string>
-    <string name="no_place">Ohne genauen Ort</string>
+    <string name="no_place">%s ohne Ort</string>
+    <string name="no_place_text">Von diesen Sendern ist nur das Land bekannt, nicht der genaue Ort.</string>
     <string name="nothing">Nichts gefunden.</string>
     <string name="as_list">Als Liste</string>
     <string name="play">Abspielen</string>
@@ -43,7 +44,7 @@
     <string name="waiting_net">Warte auf Internet …</string>
     <string name="save_song">Lied merken</string>
     <string name="song_saved">Gemerkt</string>
-    <string name="to_playlist">In Playlist</string>
+    <string name="add">Hinzufügen</string>
     <string name="add_title">In Playlist aufnehmen</string>
     <string name="new_playlist">Neue Playlist</string>
     <string name="create">Anlegen</string>
@@ -61,7 +62,6 @@
     <string name="timer_none">Ohne Timer</string>
     <string name="fade">Langsam ausblenden</string>
     <string name="fade_sub">In der letzten Minute wird es leiser</string>
-    <string name="volume">Lautstärke</string>
     <string name="random">Zufall</string>
     <string name="trip">Zufallsreise</string>
     <string name="trip_in">Du bist in %1$s</string>
@@ -108,7 +108,6 @@
     <string name="even0s">Der Ton bleibt, wie der Sender ihn schickt.</string>
     <string name="even1s">Laute Sender und laute Werbung werden leiser. Leises bleibt leise.</string>
     <string name="even2s">Lautes wird leiser, Leises wird lauter. Gut zum Einschlafen.</string>
-    <string name="only_for">Gilt nur für %1$s</string>
     <string name="playback">Wiedergabe</string>
     <string name="preload">Nächsten Sender vorladen</string>
     <string name="preload_s">Durchzappen ohne Wartezeit</string>

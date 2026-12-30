@@ -50,11 +50,14 @@ data class Now(
     val timerEnd: Long = 0, // SystemClock.elapsedRealtime, 0: aus
     val minutesLeft: Int = 0,
     val failure: Failure? = null,
+    val hidden: Set<String> = emptySet(),
 ) {
+    /** Der nächste oder vorherige Sender. Ausgeblendete werden übersprungen, bleiben aber in der Reihe, falls sie zurückgeholt werden. */
     fun neighbour(step: Int): Station? {
-        if (queue.size < 2) return null
-        val i = queue.indexOfFirst { it.url == station?.url }
-        return if (i < 0) queue.first() else queue[Math.floorMod(i + step, queue.size)]
+        val open = queue.filter { it.url !in hidden || it.url == station?.url }
+        val i = open.indexOfFirst { it.url == station?.url }
+        if (i < 0) return open.firstOrNull()
+        return if (open.size < 2) null else open[Math.floorMod(i + step, open.size)]
     }
 }
 
@@ -134,8 +137,13 @@ class Radio(
         })
         scope.launch {
             store.saved.collect { d ->
-                main.station?.let { main.level.mode = d.evenOf(it) }
-                spare?.let { s -> s.station?.let { s.level.mode = d.evenOf(it) } }
+                val hidden = d.hidden.mapTo(HashSet()) { it.url }
+                if (hidden != state.value.hidden) {
+                    state.update { it.copy(hidden = hidden) }
+                    if (state.value.sounding) preloadNext() // der vorgeladene Sender kann gerade ausgeblendet worden sein
+                }
+                main.level.mode = d.even
+                spare?.level?.mode = d.even
             }
         }
     }
@@ -172,13 +180,12 @@ class Radio(
     fun previous() = step(-1)
 
     private fun step(by: Int) {
-        val hidden = store.now.hidden.mapTo(HashSet()) { it.url }
         val n = state.value
-        val queue = n.queue.filter { it.url !in hidden || it.url == n.station?.url }
-        n.copy(queue = queue).neighbour(by)?.let { play(it, queue) }
+        n.neighbour(by)?.let { play(it, n.queue) }
     }
 
     fun hide(s: Station) {
+        state.update { it.copy(hidden = it.hidden + s.url) }
         if (state.value.station?.url == s.url) next()
         store.hide(s)
         if (state.value.station?.url == s.url) pause()
@@ -217,7 +224,7 @@ class Radio(
     private fun load(deck: Deck, s: Station, play: Boolean) {
         deck.station = s
         deck.broken = false
-        deck.level.mode = store.now.evenOf(s)
+        deck.level.mode = store.now.even
         val job = scope.launch {
             val address = if (isPlaylistFile(s.url)) withContext(Dispatchers.IO) { runCatching { readPlaylist(s.url) }.getOrNull() } ?: s.url else s.url
             if (deck.station?.url != s.url) return@launch

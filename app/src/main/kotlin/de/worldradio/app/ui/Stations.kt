@@ -17,15 +17,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -131,6 +135,16 @@ fun HomeScreen(saved: Saved, now: Now) {
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { locate() }
 
+    // Wechselt der Sender, springt die Karte zu ihm. Eine offene Senderkarte zeigt dann den neuen Sender.
+    LaunchedEffect(now.station?.url, map, nav.asList) {
+        val s = now.station; val m = map
+        if (s == null || m == null || nav.asList || nav.focused == s.url) return@LaunchedEffect
+        nav.focused = s.url
+        nav.camera.focus(scope, m, s)
+        val open = nav.picked?.single
+        if (open != null && open.url != s.url) nav.picked = m.place(s)?.let { Marker(it.x, it.y, listOf(s), null, false) }
+    }
+
     Box(Modifier.fillMaxSize()) {
         if (!nav.asList) MapView(map, nav.camera, Modifier.fillMaxSize(), chosen, places = chip != 0, playing = now.station,
             selected = nav.picked?.let { it.single ?: it.cc }, me = me, label = stringResource(R.string.map)) { m ->
@@ -177,9 +191,9 @@ fun HomeScreen(saved: Saved, now: Now) {
                         else ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     }
                     Column(Modifier.clip(R14).background(C.card)) {
-                        IconButton(Ic.Plus, stringResource(R.string.zoom_in)) { nav.camera.fly(scope, nav.camera.x, nav.camera.y, nav.camera.zoom * 1.8f) }
+                        IconButton(Ic.Plus, stringResource(R.string.zoom_in), fg = if (nav.camera.zoom < Camera.MAX * 0.99f) C.ink else C.line) { nav.camera.zoomBy(scope, 1.8f) }
                         Box(Modifier.size(48.dp, 1.dp).background(C.line))
-                        IconButton(Ic.Minus, stringResource(R.string.zoom_out)) { nav.camera.fly(scope, nav.camera.x, nav.camera.y, nav.camera.zoom / 1.8f) }
+                        IconButton(Ic.Minus, stringResource(R.string.zoom_out), fg = if (nav.camera.zoom > Camera.MIN * 1.01f) C.ink else C.line) { nav.camera.zoomBy(scope, 1 / 1.8f) }
                     }
                 }
                 nav.picked?.let { m -> val s = m.single; if (s != null) StationCard(s, chosen.stations, now) else GroupCard(m, chip == 0) }
@@ -202,7 +216,8 @@ private fun GroupCard(m: Marker, all: Boolean) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card).padding(20.dp, 12.dp, 12.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             T(title, 20, bold = true, lines = 2)
-            if (m.cc != null) T(nStations(m.count) + if (m.noPlace) " · " + stringResource(R.string.no_place) else "", 16, color = C.muted)
+            if (m.cc != null) T(nStations(m.count), 16, color = C.muted)
+            if (m.noPlace) T(stringResource(R.string.no_place_text), 15, color = C.muted, lines = 3)
         }
         WideButton(stringResource(R.string.as_list), height = 48.dp) {
             nav.open(if (all && m.cc != null && !m.noPlace) Screen.Land(m.cc) else Screen.Group(title, m.stations))
@@ -321,7 +336,12 @@ private fun StationsPage(title: String, all: List<Station>, now: Now, withCountr
         Field(q, stringResource(R.string.search_station), Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp)) { q = it }
     }) {
         if (saved.qualities.size < 5) QualityHint(saved)
-        LazyColumn(Modifier.fillMaxSize().padding(top = 6.dp)) {
+        // Wer oben steht, bleibt oben: Sonst verschwindet ein zurückgeholter erster Sender über dem Rand.
+        val list = rememberLazyListState()
+        var top by remember { mutableStateOf(true) }
+        LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress to list.firstVisibleItemIndex }.collect { (moving, first) -> if (moving) top = first == 0 } }
+        LaunchedEffect(rows) { if (top) list.scrollToItem(0) }
+        LazyColumn(Modifier.fillMaxSize().padding(top = 6.dp), list) {
             if (rows == null) return@LazyColumn
             items(rows, key = { it.url }) { ListRow(it, now, rows, withCountry) }
             if (rows.isEmpty()) item { T(stringResource(R.string.nothing), 17, Modifier.padding(20.dp), color = C.muted) }
@@ -343,7 +363,7 @@ private fun QualityHint(saved: Saved) {
 fun TripScreen(now: Now) {
     val app = LocalApp.current; val nav = LocalNav.current
     val visible by app.visible.collectAsState(); val map by app.map.collectAsState()
-    val scope = rememberCoroutineScope(); val camera = remember { Camera(0.5f, 0.4f, 1000f) }
+    val camera = remember { Camera(0.5f, 0.4f, 1000f) }
     val s = now.station
     fun travel() {
         val europe = map?.europe.orEmpty()
@@ -353,12 +373,11 @@ fun TripScreen(now: Now) {
         val route = pool.groupBy { it.cc }.values.shuffled().take(12).map { it.random() }
         app.radio.play(route.first(), route)
     }
-    androidx.compose.runtime.LaunchedEffect(s?.url, map) { s?.let { map?.place(it) }?.let { camera.fly(scope, it.x, it.y, 1_500f) } }
     Box(Modifier.fillMaxSize()) {
-        MapView(map, camera, Modifier.fillMaxSize(), playing = s, focusY = 0.35f)
+        FollowMap(s, camera, 0.35f, Modifier.fillMaxSize())
         Row(Modifier.statusBarsPadding().padding(16.dp, 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             IconButton(Ic.Left, stringResource(R.string.back), size = 52.dp, bg = C.card) { nav.back() }
-            T(stringResource(R.string.trip), 27, bold = true)
+            Box(Modifier.height(52.dp).clip(R14).background(C.card).padding(horizontal = 16.dp), Alignment.Center) { T(stringResource(R.string.trip), 22, bold = true) }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.card).padding(20.dp)) {
             if (s != null) Row(Modifier.padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {

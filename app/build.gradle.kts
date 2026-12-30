@@ -8,7 +8,7 @@ plugins {
 }
 
 // Jede ausgelieferte APK bekommt eine neue Version: 0.1.0, dann 0.1.1, 0.1.2 und so weiter.
-val version = "0.1.0"
+val version = "0.1.2"
 
 // Der Signaturschluessel liegt nie im Repository, sondern in ../keystore/keystore.properties
 // (storeFile, storePassword, keyAlias, keyPassword). Ohne ihn entsteht eine unsignierte Release-APK.
@@ -51,6 +51,7 @@ android {
             it.maxHeapSize = "3g"
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("bilder", project.file("build/bilder").path)
+            it.systemProperty("readme", providers.gradleProperty("readme").orNull?.let { dir -> project.file(dir).path }.orEmpty()) // Bilder der README, sonst aus
         }
     }
 }

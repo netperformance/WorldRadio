@@ -43,6 +43,8 @@ def orte_laden(ordner):
     if datei.exists():
         with open(datei, encoding="utf-8") as f:
             for s in json.load(f)["sender"].values():
+                if not s.get("ort_passt", True):  # Koordinaten gehoeren zu einem anderen Land
+                    s = {}
                 if s.get("breite") is not None or s.get("region"):
                     for u in s["urls"]:
                         orte[u] = s

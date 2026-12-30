@@ -36,13 +36,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,12 +89,10 @@ fun StartScreen() {
 fun PlayerScreen(saved: Saved, now: Now) {
     val app = LocalApp.current; val nav = LocalNav.current; val radio = app.radio
     val s = now.station ?: return
-    val map by app.map.collectAsState()
-    val scope = rememberCoroutineScope(); val camera = remember { Camera(0.53f, 0.33f, 2500f) }
-    LaunchedEffect(s.url, map) { map?.place(s)?.let { camera.fly(scope, it.x, it.y, 2_500f) } }
+    val camera = remember { Camera(0.53f, 0.33f, 2500f) }
     Column(Modifier.fillMaxSize().background(C.sea)) {
         Box(Modifier.weight(0.38f).fillMaxWidth()) {
-            MapView(map, camera, Modifier.fillMaxSize(), playing = s, focusY = 0.55f)
+            FollowMap(s, camera, 0.55f, Modifier.fillMaxSize())
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp, 14.dp), Arrangement.spacedBy(10.dp)) {
                 IconButton(Ic.Down, stringResource(R.string.close), size = 52.dp, bg = C.card) { nav.player = false }
                 Spacer(Modifier.weight(1f))
@@ -135,9 +131,9 @@ fun PlayerScreen(saved: Saved, now: Now) {
                 Line()
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     val timer = now.timerEnd > 0
-                    Tool(Ic.Add, stringResource(R.string.to_playlist)) { nav.over(Overlay.AddTo(s)) }
+                    Tool(Ic.Mark, stringResource(R.string.nav_playlists)) { nav.tab(Screen.Lists) }
+                    Tool(Ic.Add, stringResource(R.string.add)) { nav.over(Overlay.AddTo(s)) }
                     Tool(Ic.Clock, if (timer) stringResource(R.string.timer_left, now.minutesLeft) else stringResource(R.string.timer_off), if (timer) C.ink else C.off) { nav.over(Overlay.Timer) }
-                    Tool(Ic.Volume, stringResource(R.string.volume)) { nav.over(Overlay.Volume(s)) }
                     Tool(Ic.Shuffle, stringResource(R.string.random)) { nav.player = false; if (nav.stack.last() != Screen.Trip) nav.open(Screen.Trip) }
                 }
             }
@@ -458,20 +454,6 @@ fun Overlays(o: Overlay, saved: Saved, now: Now) {
         Overlay.NewList -> Sheet(nav::closeOver) {
             T(stringResource(R.string.new_playlist), 27, bold = true)
             NewListRow { store.addPlaylist(it); nav.closeOver() }
-        }
-        is Overlay.Volume -> Sheet(nav::closeOver) {
-            T(stringResource(R.string.even), 27, bold = true); T(stringResource(R.string.only_for, o.s.name), 16, Modifier.padding(bottom = 8.dp), color = C.muted, lines = 2)
-            listOf(R.string.even0 to R.string.even0s, R.string.even1 to R.string.even1s, R.string.even2 to R.string.even2s).forEachIndexed { i, (t, d) ->
-                val on = saved.evenOf(o.s) == i
-                Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { store.setEven(o.s, i) }.padding(vertical = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { T(stringResource(t), 18, bold = true); T(stringResource(d), 15, color = C.muted) }
-                    Box(Modifier.size(28.dp).clip(CircleShape).then(if (on) Modifier.background(C.red) else Modifier.border(2.dp, C.off, CircleShape)), Alignment.Center) {
-                        if (on) Box(Modifier.size(10.dp).background(Color.White, CircleShape))
-                    }
-                }
-                Line()
-            }
-            WideButton(stringResource(R.string.done), Modifier.fillMaxWidth().padding(top = 16.dp), C.strong, C.onStrong, onClick = nav::closeOver)
         }
         Overlay.Timer -> Sheet(nav::closeOver) {
             var minutes by remember { mutableIntStateOf(30) }
